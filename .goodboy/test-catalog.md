@@ -3,7 +3,7 @@
 Feature → test type, generated from the test files by goodboy (`cli.ts test-catalog`).
 Regenerate it instead of editing it; the docs rule compares it with a fresh copy.
 
-Totals: unit 279 files, 5474 tests; e2e 2 files, 53 tests.
+Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 
 | Feature | Type | File | Tests |
 |---|---|---|---|
@@ -283,6 +283,7 @@ Totals: unit 279 files, 5474 tests; e2e 2 files, 53 tests.
 | item 1: tree-bound records are read longer while a commit is unpushed; item 1: the review gate through the Stop; item 3: agent kinds, the summary and the 45-minute cap; item 3: the review gate through the Stop; item 3: the test gate through the Stop; item 3: the deferral clock and the state guard | unit | tests/v0.37.1-44.test.ts | 60 |
 | the test count of the catalog; race; sums | unit | tests/v0.37.2-test-catalog-count.test.ts | 14 |
 | AC-2: untrackedInTree; AC-2: test-write warns when the recorded tree holds untracked files | unit | tests/v0.37.3-record-evidence.test.ts | 15 |
+| v0.38.4: the model-facing message; v0.38.4: the user notice hint; v0.38.4: the push notice of a spawned PreToolUse hook | unit | tests/v0384-regression-hint.test.ts | 10 |
 | the start time a pass record keeps (A3); a pass that starts after now or after its record was written is not read (A3, #44) | unit | tests/validation-pass-record.test.ts | 8 |
 | a pass lifts an older failure only in the same project (A3) | unit | tests/validation-pass-scope.test.ts | 4 |
 | validation failure marker (A3) | unit | tests/validation-state.test.ts | 15 |

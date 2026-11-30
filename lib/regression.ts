@@ -305,16 +305,47 @@ export function outputSummary(tail: string, out = 600, err = 200): string {
   return so.slice(-out) + (se ? ` [stderr] ${se.slice(-err)}` : '');
 }
 
-export function regressionMessage(what: string, o: Extract<RegressionOutcome, { ok: false }>, cliPath: string, tester: string): string {
+/** (#48, v0.38.4) Whether a regression block failed on a test run (a run exited non-zero), the one case where the
+ *  base may fail the same way. Not a run that only changed the working tree. */
+function failedOnARun(o: RegressionOutcome | null): boolean {
+  return o !== null && !o.ok && o.why === 'failed' && o.failed !== undefined && o.failed.runs.some((x) => x.exit_code !== 0);
+}
+
+/** (#48, v0.38.4) The user's notice for a regression that failed on a test run (Korean, user-visible): the warn switch
+ *  for failures the base has too, until goodboy counts only new failures (plan N30). Empty for any other block. */
+export function regressionNoticeHint(o: RegressionOutcome | null): string {
+  return failedOnARun(o)
+    ? ' 바뀌기 전 커밋에서도 같은 테스트가 실패한다면 GOODBOY_PUSH_REGRESSION=warn으로 경고만 받을 수 있어요(새로 생긴 실패만 세는 기능이 나오기 전까지).'
+    : '';
+}
+
+/** `warned`: the hook's warn mode is on (`GOODBOY_PUSH_REGRESSION=warn`), so the message is a warning and never offers
+ *  the switch again. */
+export function regressionMessage(
+  what: string,
+  o: Extract<RegressionOutcome, { ok: false }>,
+  cliPath: string,
+  tester: string,
+  warned = false,
+): string {
   const rev = o.rev === ':worktree' ? 'the working tree as it is' : o.rev;
   if (o.why === 'failed') {
     const bad = o.failed!.runs.find((x) => x.exit_code !== 0);
     const why = bad
       ? `\`${bad.command}\` exited ${bad.exit_code}. Last output: ${outputSummary(bad.output_tail)}`
       : `the run changed the working tree (${(o.failed!.changed_files ?? []).slice(0, 5).join(', ') || 'unknown files'}), so it proves neither tree; ignore or commit what the tests generate`;
+    // (#48) Failures the base has too are not the change's; until goodboy counts only new failures, the user may switch
+    //   the check to a warning. Only the user: the model never sets it.
+    const baseHint =
+      failedOnARun(o) && !warned
+        ? ' If the same runs fail the same way on the commit the change started from, the failures are not this ' +
+          "change's: tell the user, who may set `GOODBOY_PUSH_REGRESSION=warn` (this check then only warns, about any " +
+          'failure, new ones too) until goodboy counts only new failures; ' +
+          'never set it yourself.'
+        : '';
     return (
       `${what} hands off ${rev}, whose full regression failed: ${why} Fix the cause (a failing test is never ` +
-      'weakened or skipped to pass), run the regression again, then hand off. (push regression check, I4)'
+      `weakened or skipped to pass), run the regression again, then hand off.${baseHint} (push regression check, I4)`
     );
   }
   return (

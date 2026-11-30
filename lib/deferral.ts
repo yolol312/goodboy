@@ -330,14 +330,11 @@ export function gitHonorsConfigGlobal(): boolean {
   return configGlobalHonored;
 }
 
-/** A file or dir only root can change: owned by uid 0 and not writable by group or others. */
+/** A file or dir only root can change: owned by uid 0 and not writable by group or others. Throws when `p` cannot be
+ *  read; its one caller, `systemConfigTrusted`, takes a throw as untrusted. */
 function rootOnly(p: string): boolean {
-  try {
-    const st = statSync(p);
-    return st.uid === 0 && (st.mode & 0o022) === 0;
-  } catch {
-    return false;
-  }
+  const st = statSync(p);
+  return st.uid === 0 && (st.mode & 0o022) === 0;
 }
 
 /** Whether a remote read may keep git's system config: every file git reads for it (`--show-origin`, includes too;

@@ -9,7 +9,7 @@ import { passingForTree, pushRemoteOf, realRepoTop, topOf as pushedRepoTop } fro
 import { findRecentReviewFiles, reviewWindowMinutes } from '../lib/review-validator';
 import { HOOK_CLOCK_MS, startHookClock } from '../lib/hook-clock';
 import { readStateText } from '../lib/safe-read';
-import { checkRegression, readRegressionRecords, type RegressionOutcome, regressionMessage, regressionMode } from '../lib/regression';
+import { checkRegression, readRegressionRecords, type RegressionOutcome, regressionMessage, regressionMode, regressionNoticeHint } from '../lib/regression';
 import { projectDir, projectRoot } from '../lib/project-dir';
 import { realDataRootOf, registryHoldsProjects } from '../lib/real-data-held';
 import { agentName, ROUTE } from '../lib/routing-policy';
@@ -1086,7 +1086,7 @@ function main(): void {
               // A warned regression alone never uses the user's one-use marker and lets the other hand-offs be checked.
               if (reg !== null && regWarned) {
                 logGate(sessionId, 'push-test', 'warn', `regression-${reg.why} ${h.what}`);
-                preWarnings.push(`${regressionMessage(h.what, reg, CLI_PATH, agentName(ROUTE.test))} (push regression check, warn mode)`);
+                preWarnings.push(`${regressionMessage(h.what, reg, CLI_PATH, agentName(ROUTE.test), true)} (push regression check, warn mode)`);
                 if (due === null) continue;
                 reg = null;
               }
@@ -1122,7 +1122,8 @@ function main(): void {
                           ? `[goodboy] 한 명령 안에서 \`${failed.runFirst}\` 뒤에 ${h.what}을(를) 하려는 걸 막았어요(push는 명령 실행 전에 검사해서 나눠서 해야 해요)`
                           : `[goodboy] ${reg !== null ? '통과한 전체 회귀 기록' : due !== null ? 'push 때로 미룬 리뷰·테스트의 근거' : '통과한 테스트 결과'} 없이 ${h.what}을(를) 하려는 걸 막았어요`) +
                         (failed?.why === 'blocked' ? `(테스트를 실행하지 못함: ${failed.blocked?.blocked?.reason ?? ''})` : '') +
-                        `. 테스트 없이 보내려면 \`! touch ${approvalMarkerShown(projectCwd, 'push-test', sessionId, cwd)}\`(이번 한 번)을 실행하거나 ${reg !== null ? 'GOODBOY_PUSH_REGRESSION' : 'GOODBOY_PUSH_TEST_GATE'}=off로 끄세요.`,
+                        `. 테스트 없이 보내려면 \`! touch ${approvalMarkerShown(projectCwd, 'push-test', sessionId, cwd)}\`(이번 한 번)을 실행하거나 ${reg !== null ? 'GOODBOY_PUSH_REGRESSION' : 'GOODBOY_PUSH_TEST_GATE'}=off로 끄세요.` +
+                        regressionNoticeHint(reg),
                     }),
               });
               return;

@@ -61,6 +61,7 @@ so work is released in batches:
 | v0.38.1 | N6, the review plan: at most three review runs, sized by substantive lines from the session's start commit, a delta plan sized from the last review with a security run when security-sensitive, and a schedule from the free agent slots, §20.10 (#47). Released 2026-11-25 |
 | v0.38.2 | N8, one Stop block for every unmet obligation, with stable ids and the smallest rerun plan; the agent-deferral clock per wait and `test-write`'s check of a `coverage.changed` entry (both carried from §20.10 item 8), §20.11 (#49). Released 2026-11-26 |
 | v0.38.3 | N8b, a review or test the user defers to the next push (`defer-review`/`defer-test` in the policy), §20.12 (#44). Released 2026-11-27 |
+| v0.38.4 | #48 item 4: the failed-regression denial names `GOODBOY_PUSH_REGRESSION=warn` for failures the base already has, until N30, §20.13 |
 | v0.38.x | proposed: the rest of track N in the §20.8 order (the eval set N18; tests, criteria and structure, §20.4–§20.6), with a push judged by the test results gathered since the last push (§21, N24–N30, #43, #45) |
 | v1.0.0-rc | D (release readiness) + F9–F10 |
 
@@ -6761,12 +6762,35 @@ at release is asked again on every later Stop. The user decided the design on 20
    lines with `--not --remotes` (§21 N24).
    `GOODBOY_PUSH_TEST_GATE=warn|off` covers it as it covers the push test check.
 
+### 20.13 v0.38.4: the failed-regression denial names the warn switch (#48 item 4)
+
+Checked against the code at 9aed2ba. When a full regression failed, the denial (`regressionMessage`,
+lib/regression.ts) says only to fix the cause and run it again, and the user's notice
+(hooks/pre-tool-use.ts) offers the one-use marker or `GOODBOY_PUSH_REGRESSION=off`. A project whose
+base branch already fails the same tests can do neither until N30 (§21.3), and N30's interim advice
+(`GOODBOY_PUSH_REGRESSION=warn`) is written only in this plan. The user chose on 2026-11-27 to say
+it where the block happens:
+1. The failed-regression denial adds one sentence. If the same runs fail on the commit the change
+   started from, the failures are not the change's: the model tells the user, who may set
+   `GOODBOY_PUSH_REGRESSION=warn` until N30 counts only new failures. The model never sets it
+   itself, and never weakens or skips a test. The sentence appears only when a test run exited
+   non-zero (not when the run only changed the working tree, where the base cannot fail "the same
+   way"), and not in warn mode's warning, where the switch is on already (review 05-51-10). The
+   `none` denial (no run yet) is unchanged.
+2. The user's notice for a regression that failed on a test run (`regressionNoticeHint`) names
+   `warn` for that case as well as the marker and `off`.
+3. Warn mode keeps what v0.38.3 made it: deferred files still owe their evidence (§20.12 item 5).
+4. Tests: the message test fails without each sentence.
+
 ## 21. Push by the test results gathered since the last push (proposed, 2026-11-12, #43)
 
 Status: proposed, planned at the user's request on 2026-11-12. §19 (track M) and §20 (track N)
 came from `feat/m-sandbox`, rebased onto this plan on 2026-11-13; this section continues track N's numbering
 (N24–N30; N30 added on 2026-11-19 for #45). It changes the push check, so it waits for its place
-in the order like the rest of N.
+in the order like the rest of N. #48 (triaged 2026-11-27) asks for the same three things: a
+baseline of the base's failures (N30), a smaller check for small changes (N24–N26), and records
+reused for a cherry-picked commit (N24's blob rule, plus the linked worktrees' records); its fourth
+point, the denial naming the warn switch until N30 ships, is v0.38.4 (§20.13).
 It also changes N9's push rule: the user's 2026-10-26 point "before a push the whole project suite
 runs" becomes "before a push every change is covered by the results gathered since the last push;
 the whole suite runs only when a global file changed" (N26). Two other N9 push rules stay where a
@@ -6823,6 +6847,11 @@ The user's answers (2026-11-12), each the recommended option:
     content of the file, so a record whose blob equals the pushed blob proves lines of the range
     directly. A pruned tree object (git gc, two weeks by default) makes its record count for
     nothing.
+  - Records of the same repo's other linked worktrees count too (#48, user 2026-11-27): the
+    test and review records under each worktree's `.claude/` that `git worktree list` names,
+    read through the same result guards. A cherry-picked commit whose files end up with the
+    content a record already holds is then covered there. A patch-id match is not used: the same
+    patch on another base gives other content, which the blob rule tests again.
 - **N25, tests that run a file as a process.** `affectedTests` (lib/existing-tests.ts) maps a
   changed file to the start tests whose relative imports load it (JS/TS, Python; Go by dir).
   It misses a test that spawns the file; this repo's hook tests name it as `join(ROOT, 'hooks',
@@ -6882,7 +6911,9 @@ The user's answers (2026-11-12), each the recommended option:
   - otherwise the denial lists only the new failures (N28).
 
   Until N30 ships, a project in this state sets `GOODBOY_PUSH_REGRESSION=warn`
-  (lib/regression.ts `regressionMode`). N29 applies: a
+  (lib/regression.ts `regressionMode`); from v0.38.4 the failed-regression denial says so (§20.13,
+  #48). #48 also asked whether red suites may ever pass and how failures are compared: only failures
+  the base has too, compared by test id, as above. N29 applies: a
   test that fails without N30, and a live probe whose base has one failing test.
 
 ### 21.4 What it gives up (known limits)
