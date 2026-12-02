@@ -3,7 +3,7 @@
 Feature → test type, generated from the test files by goodboy (`cli.ts test-catalog`).
 Regenerate it instead of editing it; the docs rule compares it with a fresh copy.
 
-Totals: unit 278 files, 5450 tests; e2e 2 files, 53 tests.
+Totals: unit 277 files, 5492 tests; e2e 2 files, 53 tests.
 
 | Feature | Type | File | Tests |
 |---|---|---|---|
@@ -12,8 +12,7 @@ Totals: unit 278 files, 5450 tests; e2e 2 files, 53 tests.
 | parseCurrentStage (I11, #20); readCurrentStage (I11, #20); readAcceptance: uiPending follows the stage (I11, #20); parseCurrentVersion; isPlaceholderCell; extractTableRows | unit | tests/acceptance.test.ts | 54 |
 | risk approval — the deny message names the marker that unlocks this session (A3); Bash write approval — one shot, for the session the message names (A3) | unit | tests/approval-marker-flow.test.ts | 5 |
 | approval markers (A3); risk approval withdrawal (A3) | unit | tests/approval-marker.test.ts | 6 |
-| classifyBashReadDetailed — partial flag (A7) | unit | tests/bash-read-partial.test.ts | 6 |
-| classifyBashReadDetailed — partial flags (A7); classifyBashRead — 내용을 보여주는 명령; classifyBashRead — 읽기로 보지 않는 것; safeMtime | unit | tests/bash-read.test.ts | 22 |
+| classifyBashRead — 내용을 보여주는 명령; classifyBashRead — 읽기로 보지 않는 것; safeMtime; classifyBashRead — head, tail, sed -n and cat all yield the file, once | unit | tests/bash-read.test.ts | 24 |
 | the fd number of a redirection; file arguments after a redirection (round 3) | unit | tests/bash-write-fd-number.test.ts | 9 |
 | classifyBashWrite — 차단해야 하는 쓰기; classifyBashWrite — 허용해야 하는 것 (오탐 방지); classifyBashWrite — v0.26.1 실측 오탐 4종 (전부 비차단이어야 한다); classifyBashWrite — GOODBOY_BASH_WRITE_ALLOW; classifyBashWrite — v0.26.2 실측 오탐 5호: 따옴표 안 tee/sed 단어; classifyBashWrite — heredoc detection (round 3) | unit | tests/bash-write.test.ts | 53 |
 | bun guard — bun이 있으면 그대로 실행; bun guard — Windows(Git Bash) 대응; bun guard — bun 없음; bun guard — track G hooks (session-start, subagent-stop, post-tool-use-failure) | unit | tests/bun-guard.test.ts | 13 |
@@ -42,9 +41,8 @@ Totals: unit 278 files, 5450 tests; e2e 2 files, 53 tests.
 | 게이트 로그 (E1); 상태 스냅샷 (E1); 컨텍스트 측정 canary (E1) | unit | tests/gate-log.test.ts | 7 |
 | gateMessage; isGateMessage | unit | tests/gate-message.test.ts | 6 |
 | the marker; through the hooks; evidence logs under the state guard | unit | tests/h1-project-mode.test.ts | 11 |
-| policy read gate and the Read tool default cap | unit | tests/h2-default-read-cap.test.ts | 1 |
-| files; what counts as read; the read gate; through the hooks; the skill's done check | unit | tests/h2-project-knowledge.test.ts | 10 |
-| the defaults; the project entries; delivery | unit | tests/h3-decision-authority.test.ts | 14 |
+| files; files that cannot be put in; through the hooks; the skill's done check | unit | tests/h2-project-knowledge.test.ts | 6 |
+| the defaults; the project entries; delivery | unit | tests/h3-decision-authority.test.ts | 15 |
 | staleDocs; the test catalog; sums; through the Stop hook; CLAUDE.md at SessionStart | e2e | tests/h4-docs-rule.test.ts | 25 |
 | the profile; the advice; through the CLI and the hook | unit | tests/h6-test-profile.test.ts | 7 |
 | the review size; delta reviews; the review skills | unit | tests/h7-light-review.test.ts | 8 |
@@ -185,6 +183,8 @@ Totals: unit 278 files, 5450 tests; e2e 2 files, 53 tests.
 | AC-4a: defer-test leaves the matched file out of layer 1; AC-4b: defer-review leaves the matched file out of the review gate; AC-4c: only deferred files pending, the review is not accepted; AC-4d: the status, the gate log and the notice; AC-4e: the docs rule still sees a deferred file; AC-4f: a glob added during the session | unit | tests/n8b-deferral-stop.test.ts | 28 |
 | AC-10a: the policy watch; AC-10a2: a push owes the globs the user had, whatever a tool did to the line; AC-10b: the hooks run the watch (spawned); AC-10c: the state guard and the watch\; AC-10d: a Bash call that removed its snapshot and its note (security delta review) | unit | tests/n8b-deferral-watch.test.ts | 30 |
 | AC-2: deferGlobs; AC-3: deferMatcher; stop-groups: layer 1 and the review gate leave the deferred files out; AC-6: deferredDueAtPush, tests; AC-6: deferredDueAtPush, reviews; AC-6: git failures, caps and the message | unit | tests/n8b-deferral.test.ts | 52 |
+| SessionStart content; the budget; a changed file is put in again; review fixes (O1b security and quality reviews); the record is guarded; through the hooks | unit | tests/o1b-knowledge-injection.test.ts | 37 |
+| the content hash; changed since the read; readBeforeEdit; through the pre-tool-use hook; through the post-tool-use hook | unit | tests/o1b-read-before-edit.test.ts | 22 |
 | redirections; shellSegments; hostOf; curl, wget, httpie; ssh family; git push | unit | tests/outward-command.test.ts | 22 |
 | unlisted external hosts; production hosts; gate modes | unit | tests/outward-gate-hooks.test.ts | 13 |
 | ports in command targets; entries with a port; the production guard covers host:port entries; through the PreToolUse hook; connection target reading: value flags, URI parameters, host spelling, env; value flags are per tool | unit | tests/outward-host-port.test.ts | 48 |
@@ -197,14 +197,13 @@ Totals: unit 278 files, 5450 tests; e2e 2 files, 53 tests.
 | pre-tool-use bash-write gate — 승인 마커 (v0.27.0) | unit | tests/pre-tool-use-bash-write-approve.test.ts | 5 |
 | classifyBareCatDump (pure); pre-tool-use cat 사전 차단 (integration) | unit | tests/pre-tool-use-cat-gate.test.ts | 12 |
 | PreToolUse — artifact-write deny names a runnable CLI path (A9) | unit | tests/pre-tool-use-cli-path.test.ts | 2 |
-| pre-tool-use read-before-edit — 창 30턴 정렬 (v0.27.9) | unit | tests/pre-tool-use-read-before-edit-window.test.ts | 5 |
 | pre-tool-use reasoning gate (recent-window); pre-tool-use reasoning gate — 실질 검사 (A1); pre-tool-use reasoning gate — 무언 편집 차단 (라이브 검증 발견); pre-tool-use reasoning gate — 텍스트 플러시 지연 fail-open (v0.26.1); pre-tool-use reasoning gate — escape 카운터 (v0.26.1, 탈출구 없는 게이트 금지); pre-tool-use reasoning gate — 모드 (GOODBOY_REASONING_GATE) | unit | tests/pre-tool-use-reasoning-gate.test.ts | 43 |
 | pre-tool-use risk gate (2-B) | unit | tests/pre-tool-use-risk-gate.test.ts | 10 |
 | isTaskNotification (G0 M10: completions arrive as prompts); parseSlashCommand (G0 M12: typed commands arrive verbatim); isGoodboyCommand | unit | tests/prompt-kind.test.ts | 9 |
 | handoffsOf; workTreeState and checkHandoff; the PreToolUse rule | unit | tests/push-test.test.ts | 30 |
 | an own edit as knowledge; whose read counts; after a compaction | unit | tests/read-before-edit-knowledge.test.ts | 9 |
-| PDF page ranges (A7); partial reads elsewhere (A7) | unit | tests/read-record-chain-partial.test.ts | 4 |
-| read-record chain: PostToolUse record -> PreToolUse decision (A2); read records tell a full read from a partial one (A7) | unit | tests/read-record-chain.test.ts | 8 |
+| PDF page ranges (A7); partial reads elsewhere (A7) | unit | tests/read-record-chain-partial.test.ts | 2 |
+| read-record chain: PostToolUse record -> PreToolUse decision (A2); read records carry the mtime and the content hash (O1b) | unit | tests/read-record-chain.test.ts | 6 |
 | hasReasoningSection; parseReasoningSection; placeholder items | unit | tests/reasoning-parser.test.ts | 21 |
 | recursion-guard hashPrompt; recursion-guard 강화된 임계값 (동일5/총30); recursion-guard checkRecursionGuard; recursion-guard via pre-tool-use hook; recursion-guard prune (3-B: append-only + 원자적) | unit | tests/recursion-guard.test.ts | 15 |
 | detectMissingInputs; buildRequiredInputsChecklist | unit | tests/required-inputs.test.ts | 12 |

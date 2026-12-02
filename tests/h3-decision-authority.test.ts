@@ -3,7 +3,7 @@
 // the reviews read, and the skills that use it. The expected human categories are an
 // independent fixture taken from the plan, not the defaults table. Repos are temporary.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DEFAULT_DECISIONS, decisionAuthorityContext, decisionItems, policyDecisions } from '../lib/decision-authority';
@@ -128,6 +128,23 @@ describe('the project entries', () => {
     const big = project(POLICY + 'x'.repeat(256 * 1024));
     expect(decisionItems(big)).toEqual([...DEFAULT_DECISIONS]);
   });
+
+  test('a policy file that is a link out of the project is not read; a link inside it is (O1b security delta review)', () => {
+    const outside = tmp();
+    writeFileSync(join(outside, 'secret.md'), entry('S1', 'Outside heading', ['- decide: human', ...DATES]));
+    const d = tmp();
+    mkdirSync(join(d, '.git'));
+    mkdirSync(join(d, '.goodboy'));
+    symlinkSync(join(outside, 'secret.md'), join(d, '.goodboy', 'policy.md'));
+    expect(decisionItems(d)).toEqual([...DEFAULT_DECISIONS]);
+    expect(decisionAuthorityContext(d, sid()) ?? '').not.toContain('Outside heading');
+    const inside = tmp();
+    mkdirSync(join(inside, '.git'));
+    mkdirSync(join(inside, '.goodboy'));
+    writeFileSync(join(inside, 'POLICY.md'), POLICY);
+    symlinkSync(join(inside, 'POLICY.md'), join(inside, '.goodboy', 'policy.md'));
+    expect(decisionItems(inside).slice(DEFAULT_DECISIONS.length).map((i) => i.id)).toEqual(['P1', 'P2', 'P3', 'P4', 'P5']);
+  });
 });
 
 describe('delivery', () => {
@@ -185,7 +202,7 @@ describe('delivery', () => {
     expect(out.items.find((i) => i.id === 'P3')!.decide).toBe('human');
   });
 
-  test('the SessionStart hook sends it, with the read gate off too', async () => {
+  test('the SessionStart hook sends it, with the knowledge injection off too', async () => {
     const d = project();
     const run = async (env: Record<string, string>) => {
       const p = Bun.spawn(['bun', join(ROOT, 'hooks', 'session-start.ts')], {
@@ -201,10 +218,11 @@ describe('delivery', () => {
     };
     const on = await run({});
     expect(on).toMatch(/Decision authority/);
-    expect(on).toMatch(/policy read gate/);
+    expect(on).toMatch(/<<< BEGIN \.goodboy\/policy\.md/);
+    expect(on).toMatch(/the project knowledge files are in the session's context/);
     const off = await run({ GOODBOY_POLICY_GATE: 'off' });
     expect(off).toMatch(/Decision authority/);
-    expect(off).not.toMatch(/policy read gate/);
+    expect(off).not.toMatch(/<<< BEGIN/);
   }, 20_000);
 
   test('the reviews and the agent rules read the list', () => {

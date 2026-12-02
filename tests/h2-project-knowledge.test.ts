@@ -1,13 +1,17 @@
-// H2 project knowledge (track H §14.3): the policy file and doc map, the files a session reads
-// first, full-read evidence (whole or covering partial reads, current version only), the read
-// gate and its exemptions, the SessionStart notice, and the skill's done check. Repos and
-// session dirs are temporary.
+// H2 project knowledge (track H §14.3): the policy file and doc map, the files a session starts
+// with, what SessionStart puts in (O1b replaced the read gate; the injection itself is in
+// o1b-knowledge-injection.test.ts), and the skill's done check. Repos and session dirs are temporary.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { clearReadRecords, recordEdit, recordRead } from '../lib/file-tracker';
-import { knowledgeRoot, knowsCurrentContent, policyReadDenial, readDocMap, requiredKnowledgeFiles, validateKnowledge } from '../lib/project-knowledge';
+import { knowledgeRoot, readDocMap, validateKnowledge } from '../lib/project-knowledge';
+import { loadRequired } from '../lib/knowledge-inject';
+
+/** The files SessionStart puts in (absolute paths, in order), through the loader the hooks use. */
+const requiredKnowledgeFiles = (root: string): string[] => loadRequired(root).loaded.map((f) => f.abs);
+/** The listed files that exist but cannot be put in, for the notice. */
+const unreadableKnowledgeFiles = (root: string): string[] => loadRequired(root).unreadable;
 
 const ROOT = resolve(import.meta.dir, '..');
 const dirs: string[] = [];
@@ -54,8 +58,6 @@ function project(): string {
   return d;
 }
 
-const read = (s: string, f: string, range?: [number, number]) => recordRead(s, f, 0, statSync(f).mtimeMs, undefined, range !== undefined, range);
-
 describe('files', () => {
   test('the root: the nearest policy file up, else the git top, else the cwd', () => {
     const d = project();
@@ -76,53 +78,8 @@ describe('files', () => {
   });
 });
 
-describe('what counts as read', () => {
-  test('a full Read of the current version, covering partial reads, or an own edit', () => {
-    const d = project();
-    const f = join(d, 'ARCH.md');
-    const s = sid();
-    expect(knowsCurrentContent(s, f, 0)).toBe(false);
-    read(s, f, [1, 2]);
-    expect(knowsCurrentContent(s, f, 0)).toBe(false); // line 3 unseen
-    read(s, f, [3, 10]);
-    expect(knowsCurrentContent(s, f, 0)).toBe(true);
-    // Changed since the reads (not by this session): read again.
-    writeFileSync(f, 'a\nb\nc\nd\n');
-    utimesSync(f, new Date(), new Date(Date.now() + 5000));
-    expect(knowsCurrentContent(s, f, 0)).toBe(false);
-    read(s, f);
-    expect(knowsCurrentContent(s, f, 0)).toBe(true);
-    // The session's own edit is known content.
-    writeFileSync(f, 'edited\n');
-    recordEdit(s, f, 0, undefined, statSync(f).mtimeMs);
-    expect(knowsCurrentContent(s, f, 0)).toBe(true);
-    // After a compaction everything must be read again.
-    clearReadRecords(s);
-    expect(knowsCurrentContent(s, f, 0)).toBe(false);
-  });
-});
-
-describe('the read gate', () => {
-  test('denies other tools until every required file is read; its exemptions', () => {
-    const d = project();
-    const s = sid();
-    const ask = (toolName: string, toolInput: Record<string, unknown> = {}, agentType?: string) => policyReadDenial({ sessionId: s, cwd: d, turn: 0, toolName, toolInput, agentType });
-    expect(ask('Bash', { command: 'ls' })).toContain('.goodboy/policy.md, ARCH.md');
-    expect(ask('Edit', { file_path: 'src/a.ts' })).toContain('policy read gate');
-    for (const t of ['Read', 'AskUserQuestion', 'ToolSearch']) expect([t, ask(t)]).toEqual([t, null]);
-    expect(ask('Skill', { skill: 'goodboy:keep-project-knowledge' })).toBeNull();
-    expect(ask('Skill', { skill: 'goodboy:fix-bug' })).not.toBeNull();
-    expect(ask('Bash', { command: 'ls' }, 'goodboy:build-backend')).toBeNull(); // subagents exempt
-    read(s, join(d, '.goodboy', 'policy.md'));
-    expect(ask('Bash', { command: 'ls' })).toContain('ARCH.md');
-    read(s, join(d, 'ARCH.md'));
-    expect(ask('Bash', { command: 'ls' })).toBeNull();
-    const t = sid();
-    process.env.GOODBOY_POLICY_GATE = 'off';
-    expect(policyReadDenial({ sessionId: t, cwd: d, turn: 0, toolName: 'Bash', toolInput: {} })).toBeNull();
-  });
-
-  test('a file Read cannot record is not required (no deadlock); the notice names it', () => {
+describe('files that cannot be put in', () => {
+  test('a file that is no readable text is not required; the notice names it', () => {
     const d = project();
     mkdirSync(join(d, 'DIR.md'));
     writeFileSync(join(d, 'BIN.md'), Buffer.from([0x50, 0x00, 0x01]));
@@ -132,18 +89,7 @@ describe('the read gate', () => {
       JSON.stringify({ docs: ['.goodboy/policy.md', 'DIR.md', 'BIN.md', 'SPEC.pdf'].map((path) => ({ path, session_start: true })) }),
     );
     expect(requiredKnowledgeFiles(d)).toEqual([join(d, '.goodboy', 'policy.md')]);
-    const s = sid();
-    read(s, join(d, '.goodboy', 'policy.md'));
-    expect(policyReadDenial({ sessionId: s, cwd: d, turn: 0, toolName: 'Bash', toolInput: {} })).toBeNull();
-  });
-
-  test('no policy file, or a non-project directory: no gate', () => {
-    const g = tmp();
-    mkdirSync(join(g, '.git'));
-    expect(policyReadDenial({ sessionId: sid(), cwd: g, turn: 0, toolName: 'Bash', toolInput: {} })).toBeNull();
-    const d = project();
-    writeFileSync(join(d, 'CLAUDE.md'), 'goodboy: non-project\n');
-    expect(policyReadDenial({ sessionId: sid(), cwd: d, turn: 0, toolName: 'Bash', toolInput: {} })).toBeNull();
+    expect(unreadableKnowledgeFiles(d).sort()).toEqual([join(d, 'BIN.md'), join(d, 'DIR.md'), join(d, 'SPEC.pdf')]);
   });
 });
 
@@ -161,31 +107,18 @@ async function hook(name: string, cwd: string, payload: Record<string, unknown>)
 }
 
 describe('through the hooks', () => {
-  test('SessionStart names the files; Bash waits until they are read; re-reading them is allowed', async () => {
+  test('SessionStart puts the files in; no tool is denied for not having read them', async () => {
     const d = project();
     const s = sid();
     const start = await hook('session-start', d, { session_id: s, hook_event_name: 'SessionStart', source: 'startup' });
-    expect(start.hookSpecificOutput?.additionalContext ?? '').toContain('.goodboy/policy.md, ARCH.md');
+    const ctx = start.hookSpecificOutput?.additionalContext ?? '';
+    expect(ctx).toContain('<<< BEGIN .goodboy/policy.md');
+    expect(ctx).toContain('<<< BEGIN ARCH.md');
     const bash = { session_id: s, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 'b1' };
-    expect((await hook('pre-tool-use', d, bash)).hookSpecificOutput?.permissionDecision).toBe('deny');
-    for (const f of ['.goodboy/policy.md', 'ARCH.md']) {
-      const abs = join(d, f);
-      for (let i = 0; i < 2; i++) {
-        // The second Read of a required file is allowed (no re-Read denial since O1a).
-        expect((await hook('pre-tool-use', d, { session_id: s, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: abs }, tool_use_id: `r${i}` })).hookSpecificOutput?.permissionDecision).not.toBe('deny');
-        await hook('post-tool-use', d, { session_id: s, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: abs }, tool_response: {} });
-      }
-    }
-    expect((await hook('pre-tool-use', d, { ...bash, tool_use_id: 'b2' })).hookSpecificOutput?.permissionDecision).not.toBe('deny');
-  }, 60_000);
-
-  test('delegating is no way past the gate', async () => {
-    const d = project();
-    const s = sid();
+    expect((await hook('pre-tool-use', d, bash)).hookSpecificOutput?.permissionDecision).not.toBe('deny');
     const agent = { session_id: s, hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { subagent_type: 'goodboy:build-backend', prompt: 'do it', description: 'x' }, tool_use_id: 'a1' };
-    const out = await hook('pre-tool-use', d, agent);
-    expect(out.hookSpecificOutput?.permissionDecision).toBe('deny');
-  }, 20_000);
+    expect((await hook('pre-tool-use', d, agent)).hookSpecificOutput?.permissionDecision).not.toBe('deny');
+  }, 60_000);
 
   test('a project without a policy file gets the create-mode notice, in Korean for the user', async () => {
     const g = tmp();

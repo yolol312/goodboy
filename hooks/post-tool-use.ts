@@ -16,9 +16,8 @@ import {
   skillEffortNotice,
   bashOutputWarnThresholds,
   classifyBashFlood,
-  classifyBashReadDetailed,
+  classifyBashRead,
   clearValidationFailure,
-  isPartialRead,
   envStr,
   extractBashOutput,
   findProjectRoot,
@@ -38,7 +37,6 @@ import {
   writeValidationFailure,
   afterBash,
   answerChoseNonProject,
-  readShownRange,
   recordMarkerEvidence,
 } from '../lib';
 import { noteSessionTop } from '../lib/changed-coverage';
@@ -46,6 +44,8 @@ import { watchPolicy } from '../lib/deferral';
 import { projectDir } from '../lib/project-dir';
 import { HOOK_CLOCK_MS, startHookClock } from '../lib/hook-clock';
 import { shellValidationPass } from '../lib/shell-validation-pass';
+import { withKnowledgeChanges } from '../lib/knowledge-inject';
+import { fileSha256 } from '../lib/safe-read';
 import { START_PIN_BUDGET_MS, startPinDeadline } from '../lib/start-pins';
 
 interface PostToolInput {
@@ -361,6 +361,9 @@ function main(): void {
       //   에이전트별 스코프로 판정할 수 있게 한다. 메인은 태깅 없음(='main' 스코프, 하위호환).
       const agentId =
         typeof input.agent_id === 'string' && input.agent_id !== '' ? input.agent_id : undefined;
+      // (O1b) The files the main session's own file tools just wrote: the knowledge record takes their content silently.
+      const ownEdited: string[] = [];
+      const mainSession = agentId === undefined && !input.agent_type;
       try {
         const turn = getCurrentTurn(sessionId);
         if (toolName === 'Read') {
@@ -368,18 +371,15 @@ function main(): void {
           if (fp) {
             // The file tools collapse `..` by name (lib/file-tracker.ts fileToolPath): the file read is that one.
             const absFp = fileToolPath(cwd, fp);
-            // The file's mtime at the read lets read-before-edit and the policy read gate tell
-            //   whether it changed since. A failed stat leaves it out.
+            // The file's mtime and content hash at the read let read-before-edit tell whether it changed since
+            //   (lib/read-before-edit.ts). A failed stat leaves the mtime out, a file over the hash cap the hash.
             let mtime: number | undefined;
             try {
               mtime = statSync(absFp).mtimeMs;
             } catch {
               mtime = undefined;
             }
-            // A7: offset/limit/pages reads are partial. Their line range is kept for the policy
-            //   read gate (track H).
-            const shown = readShownRange(toolInput, toolResponse);
-            recordRead(sessionId, absFp, turn, mtime, agentId, shown.partial, shown.range);
+            recordRead(sessionId, absFp, turn, mtime, agentId, fileSha256(absFp));
           }
         } else if (toolName === 'Bash') {
           // Bash로 읽은 파일도 읽기로 기록한다. bypass permissions 모드에서는 시스템이
@@ -387,23 +387,25 @@ function main(): void {
           //   정확히 인용한 세션조차 읽기 이력이 0이 되어 read-before-edit이 오차단하고
           //   층0 인용 검증이 근거를 잃는다. 내용을 보여주는 명령만 인정한다(grep 제외).
           const command = (toolInput.command as string | undefined) ?? '';
-          for (const { path: abs, partial } of classifyBashReadDetailed(command, cwd)) {
-            recordRead(sessionId, abs, turn, safeMtime(abs), agentId, partial);
+          for (const abs of classifyBashRead(command, cwd)) {
+            recordRead(sessionId, abs, turn, safeMtime(abs), agentId, fileSha256(abs));
           }
         } else if (toolName === 'Edit' || toolName === 'Write') {
-          // The mtime right after the edit lets read-before-edit see a later change by
+          // The mtime and content hash right after the edit let read-before-edit see a later change by
           //   someone else (another agent, the user, a formatter).
           const fp = (toolInput.file_path as string | undefined) ?? '';
           if (fp) {
             const abs = fileToolPath(cwd, fp);
-            recordEdit(sessionId, abs, turn, agentId, safeMtime(abs));
+            recordEdit(sessionId, abs, turn, agentId, safeMtime(abs), fileSha256(abs));
+            ownEdited.push(abs);
           }
         } else if (toolName === 'MultiEdit') {
           // MultiEdit는 file_path가 단일 (edits 배열)이거나, 일부 클라이언트에서 다중일 수 있음.
           const fp = (toolInput.file_path as string | undefined) ?? '';
           if (fp) {
             const abs = fileToolPath(cwd, fp);
-            recordEdit(sessionId, abs, turn, agentId, safeMtime(abs));
+            recordEdit(sessionId, abs, turn, agentId, safeMtime(abs), fileSha256(abs));
+            ownEdited.push(abs);
           }
           const edits = (toolInput.edits as unknown[] | undefined) ?? [];
           if (Array.isArray(edits)) {
@@ -412,7 +414,8 @@ function main(): void {
                 const fp2 = (e as Record<string, unknown>).file_path as string | undefined;
                 if (fp2) {
                   const abs2 = fileToolPath(cwd, fp2);
-                  recordEdit(sessionId, abs2, turn, agentId, safeMtime(abs2));
+                  recordEdit(sessionId, abs2, turn, agentId, safeMtime(abs2), fileSha256(abs2));
+                  ownEdited.push(abs2);
                 }
               }
             }
@@ -577,6 +580,18 @@ function main(): void {
         for (const dir of editedDirs(toolName, toolInput, cwd)) if (dir !== resolvePath(cwd)) noteSessionTop(sessionId, dir);
       } catch (err) {
         hookError(sessionId, 'post-tool-use', 'start pin error', err);
+      }
+
+      // (O1b, lib/knowledge-inject.ts) After the state guard's restore above: a knowledge file that changed since it was
+      //   put in is put in again, before the model's next call, within the one 9,500 character cap with what this
+      //   hook already says. Main session only; its own Edit, Write or MultiEdit of a file updates the record silently
+      //   (a subagent's edit does not, so the main session gets it here).
+      if (mainSession) {
+        try {
+          additionalContext = withKnowledgeChanges(additionalContext, { cwd: projectDir(cwd, process.env), sessionId, ownEdited });
+        } catch (err) {
+          hookError(sessionId, 'post-tool-use', 'knowledge update error', err);
+        }
       }
 
       const out: HookOutput = {};

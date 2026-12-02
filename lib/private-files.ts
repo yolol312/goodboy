@@ -3,9 +3,10 @@
 // A dir must be a real dir of this user that others cannot write; a file is created
 // exclusively, never through a link, written whole and synced, or removed again.
 
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, realpathSync, statSync, unlinkSync, writeSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { readRegularBytes } from './safe-read';
 
 /** Claude Code's config dir: CLAUDE_CONFIG_DIR when set (resolved), else `~/.claude` under
  *  HOME (or the OS home). One rule for every caller (K1a review: three variants differed). */
@@ -39,10 +40,41 @@ export function isDir(p: string): boolean {
   }
 }
 
+/** Whether `rel` (a `relative(root, path)`) leaves the root: `..` itself, `..` and a separator, or an absolute path (another
+ *  drive). A name that merely starts with two dots (`..dd.ts`) stays inside. */
+export function leavesRoot(rel: string): boolean {
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
 /** Whether `a` is `b` or inside it, with every link resolved as far up as each exists. */
 export function isUnder(a: string, b: string): boolean {
-  const r = relative(realDeep(b), realDeep(a));
-  return r === '' || (!r.startsWith('..') && !r.startsWith(sep));
+  return !leavesRoot(relative(realDeep(b), realDeep(a)));
+}
+
+/** The bytes of `abs` when it is `root` or inside it, read so that a link cannot carry the read outside (O1b security
+ *  reviews): its real path is checked, opened without following a link at its last step, and checked again after the
+ *  read (the same real path, naming the same file the descriptor read). A writer that swaps a dir above the file for a
+ *  link and back between those steps can still win a narrow race; such a writer runs as the user and could read the
+ *  outside file itself. 'absent' also for a file outside the root. `read` is the bounded no-follow read (a test
+ *  passes one that swaps the file meanwhile, to reach the checks after it). */
+export function readUnder(
+  root: string,
+  abs: string,
+  max: number,
+  read: typeof readRegularBytes = readRegularBytes,
+): { bytes: Buffer; st: Stats } | 'absent' | 'refused' {
+  const real = realDeep(abs);
+  if (!isUnder(real, root)) return 'absent';
+  const r = read(real, max, true);
+  if (typeof r !== 'object') return r;
+  if (realDeep(abs) !== real) return 'absent';
+  try {
+    const now = statSync(real);
+    if (now.dev !== r.st.dev || now.ino !== r.st.ino) return 'absent';
+  } catch {
+    return 'absent';
+  }
+  return r;
 }
 
 /** A directory goodboy keeps its files in: a real directory (not a link), this user's, not

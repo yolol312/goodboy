@@ -1,9 +1,11 @@
-// Read-before-edit 검증을 위한 파일 Read 기록.
+// The session's file read and edit records, for read-before-edit and the review scope.
 //
-// 상태 저장 형식 (sessionDir 안):
-//   reads.jsonl  — 각 줄: { file: string, turn: number, timestamp: string }
-//   edits.jsonl  — 같은 형식
-//   turn.txt     — 현재 턴 번호 (정수)
+// State format (inside the session dir):
+//   reads.jsonl  — one record per line: { file, turn, timestamp, mtime?, hash?, agent? }
+//   edits.jsonl  — the same shape
+//   turn.txt     — the current turn number (an integer)
+// `mtime` is the file's mtimeMs at the read or right after the own edit, `hash` the sha256 (hex) of its content then (O1b):
+// read-before-edit compares the content when the mtime differs (changedSinceKnown). Old lines without them still parse.
 
 import {
   appendFileSync,
@@ -13,30 +15,27 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { nestedCheckoutOf } from './git-dirs';
-import { readStateTail, readStateText } from './safe-read';
+import { fileSha256, readStateTail, readStateText } from './safe-read';
 
 interface TrackRecord {
   file: string;
   turn: number;
   timestamp: string;
-  /** H2-01: Read 시점의 파일 수정시각(mtimeMs). 없을 수 있음(하위호환).
+  /** The file's mtime (mtimeMs) at the read; absent in old lines (they still work).
    *  On an edit record: the file's mtime right after the edit (read-before-edit, track G). */
   mtime?: number;
-  /** D2: 이 기록을 남긴 에이전트의 agent_id. 없으면 메인 에이전트('main' 스코프)로 취급.
-   *  재-Read 게이트가 에이전트별로 공정하게 판정하기 위한 스코프 키(구버전 라인 하위호환). */
+  /** The sha256 (hex) of the file's content at the read, or right after the own edit (O1b); absent for an old line
+   *  and for a file over the hash cap or unreadable. */
+  hash?: string;
+  /** D2: the agent_id of the agent that made this record. Absent = the main agent (the 'main' scope; old lines too). */
   agent?: string;
-  /** A7: the read showed only part of the file (offset/limit/pages, head, tail, sed -n).
-   *  A later full read of such a file is not a redundant re-read. Absent = full read. */
-  partial?: boolean;
-  /** A partial Read's first and last line (track H: partial reads that together cover a file
-   *  count as a full read for the policy read gate). Absent when unknown. */
-  range?: [number, number];
 }
 
 /** 기록의 스코프 키. agent 필드 없는 구버전/메인 기록은 'main'. */
@@ -278,9 +277,7 @@ function readRecords(dir: string, fileName: string): TrackRecord[] {
           if (typeof parsed.mtime === 'number') rec.mtime = parsed.mtime;
           // D2: agent도 있을 때만 보존(없으면 메인 스코프로 취급).
           if (typeof parsed.agent === 'string' && parsed.agent !== '') rec.agent = parsed.agent;
-          if (parsed.partial === true) rec.partial = true;
-          const range = parsed.range;
-          if (Array.isArray(range) && range.length === 2 && range.every((n) => Number.isInteger(n) && n > 0)) rec.range = [range[0]!, range[1]!];
+          if (typeof parsed.hash === 'string' && /^[0-9a-f]{64}$/.test(parsed.hash)) rec.hash = parsed.hash;
           out.push(rec);
         }
       } catch {
@@ -293,25 +290,10 @@ function readRecords(dir: string, fileName: string): TrackRecord[] {
   }
 }
 
-/** A Read tool call that shows only part of the file (A7): `offset`, `limit` or `pages`.
- *  PostToolUse records such a read as partial. */
-export function isPartialRead(toolInput: Record<string, unknown>): boolean {
-  return toolInput.offset !== undefined || toolInput.limit !== undefined || toolInput.pages !== undefined;
-}
-
-/** Read 도구 호출 시 기록. PostToolUse hook이 호출.
- *  The mtime (mtimeMs) lets read-before-edit and the policy read gate tell whether the file
- *  changed since; it may be missing (older lines). The agent (agent_id) scopes the record to
- *  the agent that read it. */
-export function recordRead(
-  sessionId: string,
-  filePath: string,
-  turn: number,
-  mtime?: number,
-  agent?: string,
-  partial?: boolean,
-  range?: [number, number],
-): void {
+/** A Read, recorded by PostToolUse. The mtime (mtimeMs) and the content hash let read-before-edit tell whether the file
+ *  changed since (changedSinceKnown); either may be missing (old lines, a file over the hash cap). The agent (agent_id)
+ *  scopes the record to the agent that read it. */
+export function recordRead(sessionId: string, filePath: string, turn: number, mtime?: number, agent?: string, hash?: string | null): void {
   const dir = ensureSessionDir(sessionId);
   const record: TrackRecord = {
     file: normalize(filePath),
@@ -319,54 +301,9 @@ export function recordRead(
     timestamp: new Date().toISOString(),
   };
   if (typeof mtime === 'number' && Number.isFinite(mtime)) record.mtime = mtime;
+  if (typeof hash === 'string' && hash !== '') record.hash = hash;
   if (typeof agent === 'string' && agent !== '') record.agent = agent;
-  if (partial === true) record.partial = true;
-  if (partial === true && range && range.every((n) => Number.isInteger(n) && n > 0)) record.range = range;
   appendRecord(dir, 'reads.jsonl', record);
-}
-
-/** What a Read call showed, from its result when it says (`file: {startLine, numLines,
- *  totalLines}`): a Read without offset/limit shows at most the first 2000 lines, so a longer
- *  file read that way is partial (H2 review). Without those fields, from the input. */
-export function readShownRange(toolInput: Record<string, unknown>, toolResponse: unknown): { partial: boolean; range?: [number, number] } {
-  const f = (toolResponse as { file?: { startLine?: unknown; numLines?: unknown; totalLines?: unknown } } | null)?.file;
-  const start = Number(f?.startLine);
-  const num = Number(f?.numLines);
-  const total = Number(f?.totalLines);
-  if (Number.isInteger(start) && Number.isInteger(num) && Number.isInteger(total) && start >= 1 && num >= 0) {
-    if (start === 1 && num >= total) return { partial: false };
-    return num > 0 ? { partial: true, range: [start, start + num - 1] } : { partial: true };
-  }
-  const range = readRangeOf(toolInput);
-  return isPartialRead(toolInput) ? (range ? { partial: true, range } : { partial: true }) : { partial: false };
-}
-
-/** The line range a Read call shows: from `offset` (1-based) for `limit` lines (2000 when
- *  unset, the Read tool's default), or null for a full read or a PDF page range. */
-export function readRangeOf(toolInput: Record<string, unknown>): [number, number] | null {
-  if (toolInput.offset === undefined && toolInput.limit === undefined) return null;
-  if (toolInput.pages !== undefined) return null;
-  const start = Math.max(1, Math.floor(Number(toolInput.offset ?? 1)) || 1);
-  const limit = Math.max(1, Math.floor(Number(toolInput.limit ?? 2000)) || 2000);
-  return [start, start + limit - 1];
-}
-
-/** The main-scope (or `agent`) reads of a file's version with mtime `mtime`, after the last
- *  compaction: whether one was full, and the line ranges of the partial ones. */
-export function readRangesSince(sessionId: string, filePath: string, mtime: number, agent = MAIN_SCOPE): { full: boolean; ranges: [number, number][] } {
-  const dir = ensureSessionDir(sessionId);
-  const target = normalize(filePath);
-  const epoch = knowledgeEpoch(dir);
-  let full = false;
-  const ranges: [number, number][] = [];
-  for (const r of readRecords(dir, 'reads.jsonl')) {
-    if (r.file !== target || recordScope(r) !== agent) continue;
-    if (epoch !== '' && r.timestamp <= epoch) continue;
-    if (typeof r.mtime !== 'number' || Math.abs(r.mtime - mtime) > 1) continue;
-    if (!r.partial) full = true;
-    else if (r.range) ranges.push(r.range);
-  }
-  return { full, ranges };
 }
 
 /** filePath가 최근 withinTurns 안에 Read 됐는지 확인.
@@ -496,31 +433,47 @@ function knowledgeEpoch(dir: string): string {
   }
 }
 
-/** What read-before-edit knows of a file: the newest read or own edit within the window, in
- *  the given scope (agent_id, 'main', or undefined for any), after the last compaction.
- *  `mtime` is the file's mtime at that read or right after that edit (null when unknown, for
- *  old records). null = not read or edited recently. */
+/** What read-before-edit knows of a file: the newest read or own edit in the given scope (agent_id, 'main', or undefined
+ *  for any), after the last compaction, however many turns ago (O1b: no turn window). `mtime` and `hash` are the file's
+ *  mtime and content hash at that read or right after that edit (null when unknown: old records, a file over the hash
+ *  cap). null = never read or edited. */
 export function lastKnownVersion(
   sessionId: string,
   filePath: string,
-  currentTurn: number,
-  withinTurns: number,
   agent?: string,
-): { via: 'read' | 'edit'; mtime: number | null } | null {
+): { via: 'read' | 'edit'; mtime: number | null; hash: string | null } | null {
   const dir = ensureSessionDir(sessionId);
   const target = normalize(filePath);
-  const cutoff = currentTurn - withinTurns;
   const epoch = knowledgeEpoch(dir);
-  let best: { via: 'read' | 'edit'; mtime: number | null; at: string } | null = null;
+  let best: { via: 'read' | 'edit'; mtime: number | null; hash: string | null; at: string } | null = null;
   for (const via of ['read', 'edit'] as const) {
     for (const r of readRecords(dir, via === 'read' ? 'reads.jsonl' : 'edits.jsonl')) {
-      if (r.file !== target || r.turn < cutoff || r.turn > currentTurn) continue;
+      if (r.file !== target) continue;
       if (agent !== undefined && recordScope(r) !== agent) continue;
       if (epoch !== '' && r.timestamp <= epoch) continue;
-      if (best === null || r.timestamp >= best.at) best = { via, mtime: r.mtime ?? null, at: r.timestamp };
+      if (best === null || r.timestamp >= best.at) best = { via, mtime: r.mtime ?? null, hash: r.hash ?? null, at: r.timestamp };
     }
   }
-  return best === null ? null : { via: best.via, mtime: best.mtime };
+  return best === null ? null : { via: best.via, mtime: best.mtime, hash: best.hash };
+}
+
+/** Whether the file changed since the version read-before-edit knows (O1b): the same mtime is unchanged; else, when the
+ *  record has a content hash and the file's can be taken, the content decides (the same text rewritten, as by a git
+ *  autostash, is unchanged; #36); else the mtime does, as before. Unknown mtime and no hash fails open, and so does a
+ *  file that cannot be statted. */
+export function changedSinceKnown(absPath: string, known: { mtime: number | null; hash: string | null }): boolean {
+  let mtime: number;
+  try {
+    mtime = statSync(absPath).mtimeMs;
+  } catch {
+    return false;
+  }
+  if (known.mtime !== null && mtime === known.mtime) return false;
+  if (known.hash !== null) {
+    const now = fileSha256(absPath);
+    if (now !== null) return now !== known.hash;
+  }
+  return known.mtime !== null;
 }
 
 /** 이 세션에 읽기 기록이 하나라도 있는가.
@@ -537,8 +490,8 @@ export function hasAnyReadRecords(sessionId: string): boolean {
 }
 
 /** 이번 턴 안에 Edit/Write로 변경된 파일 기록. agent는 D2 스코프용(선택).
- *  mtime: the file's mtime right after the edit, so a later change by someone else is seen. */
-export function recordEdit(sessionId: string, filePath: string, turn: number, agent?: string, mtime?: number): void {
+ *  mtime and hash: the file's mtime and content hash right after the edit, so a later change by someone else is seen. */
+export function recordEdit(sessionId: string, filePath: string, turn: number, agent?: string, mtime?: number, hash?: string | null): void {
   // (B) goodboy 자체 산출물은 기록 자체를 남기지 않는다 — 리뷰 JSON을 Write 툴로
   //   쓰면 산출물이 스스로 리뷰 대상이 되는 순환이 생긴다(라이브 데드락 재현).
   //   프로브 패턴(C)/존재 필터(A)는 기록 시점에 적용하지 않는다 — 프로브 파일도
@@ -552,6 +505,7 @@ export function recordEdit(sessionId: string, filePath: string, turn: number, ag
   };
   if (typeof agent === 'string' && agent !== '') record.agent = agent;
   if (typeof mtime === 'number' && Number.isFinite(mtime)) record.mtime = mtime;
+  if (typeof hash === 'string' && hash !== '') record.hash = hash;
   appendRecord(dir, 'edits.jsonl', record);
 }
 

@@ -1,6 +1,6 @@
 // Read-record tests that outlived the re-Read denial (H2-01, removed in O1a, plan §22.3):
 //   (1) epoch 리셋 — 컨텍스트 점유율 급락(=압축)을 감지하면 read 기록을 비운다
-//       (read-before-edit and the policy read gate read those records).
+//       (read-before-edit reads those records).
 //   (2) 위임 재독 주의 — 메인이 읽은 파일 경로가 위임 프롬프트에 있으면 비차단 경고.
 
 import { afterEach, describe, expect, test } from 'bun:test';

@@ -235,7 +235,7 @@ export function takeJudgedRows(root: string): CatalogRow[] | undefined {
 
 /** True when the catalog file matches a fresh one; false when it differs, is missing or cannot
  *  be read. When git cannot list the test files nothing can be compared, so it fails open
- *  (true), as the read gate does for a file it cannot read. */
+ *  (true). */
 export function catalogIsCurrent(root: string): boolean {
   const rows = catalogRows(root);
   if (rows === null) return true;

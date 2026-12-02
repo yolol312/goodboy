@@ -4,6 +4,7 @@
 // plain readFileSync hung or flooded the hook (I2 security reviews: every Stop killed at its
 // 15 s timeout).
 
+import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 'node:fs';
 
 /** The largest dev-cycle or policy document a hook reads (CYCLE.md, UIUX.md, the prototype,
@@ -20,6 +21,13 @@ export const MAX_STATE_BYTES = 16 * 1024 * 1024;
  *  refused too. With `tail`, a larger file is not refused: its last `max` bytes are read, from a
  *  line boundary (the partial first line is dropped). */
 export function readRegular(p: string, max: number, noFollow = false, tail = false): { text: string; st: Stats } | 'absent' | 'refused' {
+  const r = readRegularBytes(p, max, noFollow, tail);
+  return typeof r === 'object' ? { text: r.bytes.toString('utf8'), st: r.st } : r;
+}
+
+/** `readRegular`, as the bytes read: a hash taken from them is the hash of the file, where the text of a file with bytes
+ *  that are no UTF-8 is not (O1b). */
+export function readRegularBytes(p: string, max: number, noFollow = false, tail = false): { bytes: Buffer; st: Stats } | 'absent' | 'refused' {
   let fd: number;
   try {
     fd = openSync(p, constants.O_RDONLY | constants.O_NONBLOCK | (noFollow ? constants.O_NOFOLLOW : 0));
@@ -44,12 +52,26 @@ export function readRegular(p: string, max: number, noFollow = false, tail = fal
       const nl = buf.indexOf(0x0a);
       from = nl === -1 ? got : nl + 1; // no line boundary in the window: nothing whole to read
     }
-    return { text: buf.subarray(from, got).toString('utf8'), st };
+    return { bytes: buf.subarray(from, got), st };
   } catch {
     return 'refused';
   } finally {
     closeSync(fd);
   }
+}
+
+/** The most bytes a content hash reads (O1b, read-before-edit): a larger file is not hashed. */
+export const HASH_MAX_BYTES = 4 * 1024 * 1024;
+
+/** The sha256 (hex) of a file's bytes, through the bounded, non-blocking reader; null when the file is absent, no
+ *  regular file, unreadable or over `max` (a caller then has no hash and falls back to the mtime). */
+export function fileSha256(p: string, max = HASH_MAX_BYTES): string | null {
+  const r = readRegularBytes(p, max);
+  return typeof r === 'object' ? sha256Hex(r.bytes) : null;
+}
+
+export function sha256Hex(data: Buffer | string): string {
+  return createHash('sha256').update(data).digest('hex');
 }
 
 /** The text of a session state file a hook reads to decide a gate (#12): `readFileSync` for a

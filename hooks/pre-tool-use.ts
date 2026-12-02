@@ -49,7 +49,6 @@ import {
   hasAssistantMessages,
   hasReasoningSection,
   isReadOnlyBash,
-  lastKnownVersion,
   projectRelative,
   hookError,
   logGate,
@@ -103,10 +102,10 @@ import {
   MAX_LINK_HOPS,
   markerWriteDenial,
   mentionsGit,
-  policyReadDenial,
   sandboxDataDenial,
   sandboxDataMessage,
 } from '../lib';
+import { editRoots, readBeforeEdit } from '../lib/read-before-edit';
 
 interface PreToolInput {
   session_id?: string;
@@ -475,19 +474,6 @@ function main(): void {
       let pendingSandboxDataApproval: { markerPath: string; what: string } | null = null;
       // (A0.895) The user's approval for one commit or push past the commit scan, consumed at the end.
       let pendingCommitScanApproval: { markerPath: string; what: string } | null = null;
-
-      // (A00) Policy read gate (track H §14.3): until the main session has read the project's
-      //   knowledge files in full, its other tools wait (lib/project-knowledge.ts). First of
-      //   all, so delegating (Agent/Task, allowed by the delegation guard below) is no way past
-      //   it (H2 review).
-      {
-        const why = policyReadDenial({ sessionId, cwd, turn: getCurrentTurn(sessionId), toolName, toolInput, agentType: input.agent_type });
-        if (why !== null) {
-          logGate(sessionId, 'policy-read', 'deny', toolName);
-          emit(deny(why));
-          return;
-        }
-      }
 
       // (A0) 재귀 폭주 방어 — Agent/Task 호출에 한해, 60초 슬라이딩 윈도우로
       //   총 호출 상한/동일 프롬프트 반복을 검사한다. agent_type 존재 여부와
@@ -1370,7 +1356,7 @@ function main(): void {
 
       // (A2) The re-Read denial (H2-01) was removed in O1a (plan §22.3): a read the model asks
       //   for again is cheaper than a denial and a retry. Reads are still recorded
-      //   (read-before-edit and the policy read gate use them).
+      //   (read-before-edit uses them).
 
       // (B) Read-before-edit
       const isEditTool = toolName === 'Edit' || toolName === 'Write' || toolName === 'MultiEdit';
@@ -1479,21 +1465,15 @@ function main(): void {
           // Write로 새 파일 생성은 예외
           const isNewFileViaWrite = toolName === 'Write' && !fileExists;
           if (!isNewFileViaWrite && fileExists) {
-            const turn = getCurrentTurn(sessionId);
-            // FRICTION #4: 세션 내에서 직접 Read 했거나, 직접 Write/Edit 한 파일이면
-            // 이미 내용을 알고 있으므로 read-before-edit를 만족한 것으로 본다.
-            // (v0.27.9) 창 기본 20→30턴: 재-Read 게이트(A2)는 "읽은 내용이 30턴 산다"고
-            //   판정하는데 여기만 20턴이면, 21~30턴 구간의 편집이 불필요한 전체 재독을
-            //   강제한다(tokenhabit H2-01 실측 — goodboy 자신이 유발하는 재독).
-            //   두 게이트의 컨텍스트 수명 근사치를 같은 값으로 정렬한다.
-            const rbeWindow = envInt('GOODBOY_READ_BEFORE_EDIT_WINDOW', 30);
-            // Track G: the editor itself must know the file — its own read or edit (agent_id
-            //   scope; the main session is 'main'). A subagent without agent_id cannot be told
-            //   apart, so any record counts for it, as before. What it knew from before the
-            //   last compaction does not count (lastKnownVersion).
+            // FRICTION #4: a file the session read itself, or wrote itself, is known content. Track G: the editor itself
+            //   must know it (agent_id scope; the main session is 'main'; a subagent without agent_id cannot be told
+            //   apart, so any record counts for it). O1b (lib/read-before-edit.ts): only a file inside the session's
+            //   project, a read of any age counts, what was known before the last compaction does not, and a file
+            //   that changed since (by content, not the mtime alone) must be read again. A Read is never denied as a
+            //   repeat (O1a), so this demand cannot loop.
             const rbeScope = input.agent_id ? input.agent_id : input.agent_type ? undefined : 'main';
-            const known = lastKnownVersion(sessionId, absPath, turn, rbeWindow, rbeScope);
-            if (known === null) {
+            const verdict = readBeforeEdit({ sessionId, absPath, roots: editRoots(cwd, process.env), scope: rbeScope });
+            if (verdict.kind === 'unread') {
               logGate(sessionId, 'read-before-edit', 'deny', absPath);
               emit(
                 deny(
@@ -1503,25 +1483,15 @@ function main(): void {
               );
               return;
             }
-            // (v0.27.9) A read or own edit inside the window is stale when the file changed
-            //   since (mtime differs): another agent, the user or a formatter wrote it. Unknown
-            //   mtime (old records) fails open. A Read is never denied as a repeat (O1a), so
-            //   this demand cannot loop.
-            if (known.mtime !== null) {
-              try {
-                if (statSync(absPath).mtimeMs !== known.mtime) {
-                  logGate(sessionId, 'read-before-edit', 'deny', `stale-${known.via} ${absPath}`);
-                  emit(
-                    deny(
-                      `The file changed after you last ${known.via === 'read' ? 'read' : 'edited'} it: ${absPath}. ` +
-                        'Read it again (a partial read is fine) and then edit. (read-before-edit, change check)',
-                    ),
-                  );
-                  return;
-                }
-              } catch {
-                // fail-open — mtime 판정 실패가 편집을 막지 않는다.
-              }
+            if (verdict.kind === 'stale') {
+              logGate(sessionId, 'read-before-edit', 'deny', `stale-${verdict.via} ${absPath}`);
+              emit(
+                deny(
+                  `The file changed after you last ${verdict.via === 'read' ? 'read' : 'edited'} it: ${absPath}. ` +
+                    'Read it again (a partial read is fine) and then edit. (read-before-edit, change check)',
+                ),
+              );
+              return;
             }
           }
         }

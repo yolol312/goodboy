@@ -2,9 +2,10 @@
 // SessionStart hook (track G §10.5) — configuration warnings for new and resumed sessions:
 // environment settings that override goodboy's routing policy (user-facing, so Korean). After
 // a compaction (source "compact", G0 M17) it resets what read-before-edit counts as known:
-// file contents read or edited before it left the context. In a project it also sends the
-// knowledge files to read first (H2), the decision authority (H3), the user's CLAUDE.md
-// notice (H4) and the test tier advice (H6). It pins the coverage exemptions and the start
+// file contents read or edited before it left the context. In a project it also puts the content of the
+// knowledge files into the context (H2, O1b: lib/knowledge-inject.ts; the files, the decision authority
+// (H3), the tier advice (H6) and the inbox notice share one 9,500 character budget), and sends the user's
+// CLAUDE.md notice (H4). It pins the coverage exemptions and the start
 // HEAD (I1); a session's first start also freezes the ref tips and pins every existing worktree,
 // each with a start of its own (#33, lib/start-pins.ts). In goodboy's own repo it says when
 // field reports wait in the inbox (J2). Never blocks.
@@ -13,7 +14,8 @@ import { pinCommitIssueSettings } from '../lib/commit-issue';
 import { pinProjectMode, projectMode } from '../lib/project-mode';
 // After a compact or a resume the shell may still be in a model's `cd` subdir (I10).
 import { projectDir } from '../lib/project-dir';
-import { knowledgeRoot, knowledgeSessionNotice } from '../lib/project-knowledge';
+import { knowledgeRoot } from '../lib/project-knowledge';
+import { composeSessionContext, knowledgeInjectionOn, knowledgeSessionNotice } from '../lib/knowledge-inject';
 import { claudeMdNotice } from '../lib/doc-map';
 import { tierAdvice } from '../lib/test-profile';
 import { decisionAuthorityContext } from '../lib/decision-authority';
@@ -114,18 +116,8 @@ if (import.meta.main) {
         });
       }
       const warnings = source === 'startup' || source === 'resume' ? configWarnings(process.env) : [];
-      // (H2) Every source, project mode: the project's knowledge files to read first, or the
-      //   skill to create them (lib/project-knowledge.ts).
-      let knowledge: { context?: string; systemMessage?: string } = {};
-      if (sessionId && (process.env.GOODBOY_POLICY_GATE ?? 'on').trim().toLowerCase() !== 'off') {
-        try {
-          knowledge = knowledgeSessionNotice(projectDir(input.cwd ?? process.cwd(), process.env), sessionId);
-        } catch {
-          knowledge = {};
-        }
-      }
       // (H3) Every source, project mode: which checks are ai and which the user decides
-      //   (lib/decision-authority.ts); not tied to the read gate's switch.
+      //   (lib/decision-authority.ts); not tied to the knowledge switch (GOODBOY_POLICY_GATE).
       let decisions: string | null = null;
       if (sessionId) {
         try {
@@ -160,6 +152,19 @@ if (import.meta.main) {
           inbox = null;
         }
       }
+      // (H2, O1b) Every source, project mode: the project's knowledge files' content, or the skill to create them
+      //   (lib/knowledge-inject.ts). The other parts above are built first and the files get what is left of the one
+      //   9,500 character budget (Claude Code cuts a longer additionalContext to a preview).
+      let knowledge: { context?: string; systemMessage?: string } = {};
+      const context = composeSessionContext([decisions, tier?.context, inbox?.context], (budget) => {
+        if (!sessionId || !knowledgeInjectionOn()) return undefined;
+        try {
+          knowledge = knowledgeSessionNotice(projectDir(input.cwd ?? process.cwd(), process.env), sessionId, budget);
+        } catch {
+          knowledge = {};
+        }
+        return knowledge.context;
+      });
       const messages = [
         ...warnings,
         ...(knowledge.systemMessage ? [knowledge.systemMessage] : []),
@@ -168,7 +173,6 @@ if (import.meta.main) {
         ...(inbox ? [inbox.systemMessage] : []),
         ...(walkCapped ? [WALK_CAP_NOTICE] : []),
       ];
-      const context = [knowledge.context, decisions, tier?.context, inbox?.context].filter((c): c is string => !!c).join('\n\n');
       const out: Record<string, unknown> = {};
       if (messages.length > 0) out.systemMessage = messages.join('\n');
       if (context !== '') out.hookSpecificOutput = { hookEventName: 'SessionStart', additionalContext: context };

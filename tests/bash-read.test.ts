@@ -10,34 +10,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { classifyBashRead, classifyBashReadDetailed, safeMtime } from '../lib/bash-read';
-
-// A7: partial readers (head/tail/sed -n) are tagged so a partial view is not taken for a full one (read-before-edit, the policy read gate).
-describe('classifyBashReadDetailed — partial flags (A7)', () => {
-  const sandbox = (): string => {
-    const cwd = mkdtempSync(join(tmpdir(), 'goodboy-brd-'));
-    tmpDirs.push(cwd);
-    writeFileSync(join(cwd, 'a.ts'), 'x\n', 'utf8');
-    return cwd;
-  };
-  const one = (cmd: string, cwd: string): { path: string; partial: boolean } | undefined =>
-    classifyBashReadDetailed(cmd, cwd)[0];
-
-  test('cat is a full read; head, tail and sed -n are partial', () => {
-    const cwd = sandbox();
-    expect(one('cat a.ts', cwd)?.partial).toBe(false);
-    expect(one('head -n 3 a.ts', cwd)?.partial).toBe(true);
-    expect(one('tail a.ts', cwd)?.partial).toBe(true);
-    expect(one("sed -n '1,5p' a.ts", cwd)?.partial).toBe(true);
-  });
-
-  test('a file read both partially and fully in one command counts as full', () => {
-    const cwd = sandbox();
-    expect(classifyBashReadDetailed('head -n 1 a.ts; cat a.ts', cwd)).toEqual([
-      { path: resolve(cwd, 'a.ts'), partial: false },
-    ]);
-  });
-});
+import { classifyBashRead, safeMtime } from '../lib/bash-read';
 
 const tmpDirs: string[] = [];
 afterEach(() => {
@@ -176,5 +149,40 @@ describe('safeMtime', () => {
 
   test('없는 파일은 undefined (기록은 mtime 없이 진행)', () => {
     expect(safeMtime('/nowhere/x.ts')).toBeUndefined();
+  });
+});
+
+// Moved from bash-read-partial.test.ts (the partial flag was removed in O1b; which commands count as reads and which
+// paths they yield did not change).
+describe('classifyBashRead — head, tail, sed -n and cat all yield the file, once', () => {
+  const sandbox = (): string => {
+    const cwd = mkdtempSync(join(tmpdir(), 'goodboy-brp-'));
+    tmpDirs.push(cwd);
+    mkdirSync(join(cwd, 'src'));
+    for (const f of ['src/a.ts', 'src/b.ts']) writeFileSync(join(cwd, f), 'line1\nline2\nline3\n', 'utf8');
+    return cwd;
+  };
+
+  test('each reader yields the file', () => {
+    const cwd = sandbox();
+    const a = [resolve(cwd, 'src/a.ts')];
+    for (const cmd of ['head -n 3 src/a.ts', 'tail -5 src/a.ts', "sed -n '1,2p' src/a.ts", 'cat src/a.ts']) expect([cmd, classifyBashRead(cmd, cwd)]).toEqual([cmd, a]);
+  });
+
+  test('a file shown more than one way in one command is one path, in either order', () => {
+    const cwd = sandbox();
+    const a = [resolve(cwd, 'src/a.ts')];
+    expect(classifyBashRead('cat src/a.ts; head -n 2 src/a.ts', cwd)).toEqual(a);
+    expect(classifyBashRead('head -n 2 src/a.ts; cat src/a.ts', cwd)).toEqual(a);
+    expect(classifyBashRead("sed -n '1p' src/a.ts && cat src/a.ts", cwd)).toEqual(a);
+  });
+
+  test('two files yield two paths, in command order', () => {
+    const cwd = sandbox();
+    expect(classifyBashRead('head -n 1 src/a.ts && cat src/b.ts', cwd)).toEqual([resolve(cwd, 'src/a.ts'), resolve(cwd, 'src/b.ts')]);
+  });
+
+  test('undefined input yields no paths (fail-open)', () => {
+    expect(classifyBashRead(undefined as unknown as string, sandbox())).toEqual([]);
   });
 });

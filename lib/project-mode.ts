@@ -1,7 +1,7 @@
 // Project mode (track H §14.2): a directory is non-project only when its own CLAUDE.md has the
 // line `goodboy: non-project`; everything else is a project. Only the session's cwd counts
 // (no inheritance, and ~/.claude/CLAUDE.md is never read for this). Non-project mode turns off
-// the project-document rules (policy read gate, docs rule, H2/H4) and the test gate; the review
+// the project-document rules (project knowledge injection, docs rule, H2/H4) and the test gate; the review
 // gate and the safety rules stay.
 //
 // Only the user marks a directory non-project. A session uses the mode it started with

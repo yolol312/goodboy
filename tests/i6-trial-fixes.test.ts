@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { classifyOutward } from '../lib/outward-command';
-import { knowledgeSessionNotice } from '../lib/project-knowledge';
+import { knowledgeSessionNotice } from '../lib/knowledge-inject';
 import { checkHandoff, docsOnlyBases, pushTestMessage, revisionTree, workTreeState } from '../lib/push-test';
 import { type RegressionRecord, writeRegressionRecord } from '../lib/regression';
 import { resultDirWrite } from '../lib/role-limits';
@@ -223,7 +223,7 @@ describe('findings 2–4 and 6: the push test check', () => {
   test('AC-2: through the hook, prose on a tested tree needs that tree\'s regression; code is denied with the marker', async () => {
     const { base, cwd } = repo();
     const sid = `i6-${Math.random().toString(36).slice(2)}`;
-    // The policy read gate would ask for the new policy file first; this test is about the push.
+    // This test is about the push, not the knowledge injection.
     const env = { ...process.env, TMPDIR: base, GOODBOY_OUTWARD_GATE: 'off', GOODBOY_PUSH_REGRESSION: 'on', GOODBOY_POLICY_GATE: 'off' } as Record<string, string>;
     const push = async () => {
       const payload = { session_id: sid, cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin main' } };

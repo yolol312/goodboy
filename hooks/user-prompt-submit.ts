@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { noteProjectDir, projectDir } from '../lib/project-dir';
 import { notePolicySeen } from '../lib/deferral';
+import { withKnowledgeChanges } from '../lib/knowledge-inject';
 import {
   appendDispatchLog,
   ASK_WHEN_UNCLEAR_INSTRUCTION,
@@ -173,10 +174,22 @@ function main(): void {
       // (G1, R2) Outward-effect stop rule; off together with the outward-command gate.
       const outwardContext =
         envStr('GOODBOY_OUTWARD_GATE', 'on') !== 'off' ? OUTWARD_EFFECT_INSTRUCTION : '';
+      // (O1b, lib/knowledge-inject.ts) A knowledge file the user edited between turns is put in again, within the one
+      //   9,500 character cap with the guidance above.
+      const withKnowledge = (base: string): string => {
+        try {
+          return withKnowledgeChanges(base === '' ? undefined : base, { cwd, sessionId }) ?? '';
+        } catch (err) {
+          hookError(sessionId, 'user-prompt-submit', 'knowledge update error', err);
+          return base;
+        }
+      };
       const emitGeneral = (): void => {
-        const combined = [askUnclearContext, outwardContext, conciseContext]
-          .filter((x) => x !== '')
-          .join('\n\n');
+        const combined = withKnowledge(
+          [askUnclearContext, outwardContext, conciseContext]
+            .filter((x) => x !== '')
+            .join('\n\n'),
+        );
         if (combined !== '') {
           emit({
             hookSpecificOutput: {
@@ -254,9 +267,11 @@ function main(): void {
 
       // 체크리스트(있으면), R2와 H5-04 간결-우선 지시를 합쳐 additionalContext로 내보낸다.
       //   A workflow command is a task prompt, so it gets the R2 line too.
-      const combined = [additionalContext, outwardContext, conciseContext]
-        .filter((x) => x !== undefined && x !== '')
-        .join('\n\n');
+      const combined = withKnowledge(
+        [additionalContext, outwardContext, conciseContext]
+          .filter((x) => x !== undefined && x !== '')
+          .join('\n\n'),
+      );
       const out: HookOutput = {};
       if (combined !== '') {
         out.hookSpecificOutput = {

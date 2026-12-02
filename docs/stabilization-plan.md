@@ -63,7 +63,7 @@ so work is released in batches:
 | v0.38.3 | N8b, a review or test the user defers to the next push (`defer-review`/`defer-test` in the policy), §20.12 (#44). Released 2026-11-27 |
 | v0.38.4 | #48 item 4: the failed-regression denial names `GOODBOY_PUSH_REGRESSION=warn` for failures the base already has, until N30, §20.13. Released 2026-12-02 with v0.39.0 |
 | v0.38.x | proposed: the rest of track N in the §20.8 order (the eval set N18; tests, criteria and structure, §20.4–§20.6), with a push judged by the test results gathered since the last push (§21, N24–N30, #43, #45) |
-| v0.39.x | track O (§22), started 2026-12-02: fewer per-call checks (O1a–O1d), the commit issue flow, hook tests in process, one run per release, verification debt with work resume and cleanup; it takes in §21 (#50). v0.39.0 is O1a, released 2026-12-02 (76c5a45) |
+| v0.39.x | track O (§22), started 2026-12-02: fewer per-call checks (O1a–O1d), the commit issue flow, hook tests in process, one run per release, verification debt with work resume and cleanup; it takes in §21 (#50). v0.39.0 is O1a, released 2026-12-02 (76c5a45); v0.39.1 is O1b (knowledge content instead of the read gate, read-before-edit by content) |
 | v1.0.0-rc | D (release readiness) + F9–F10 |
 
 ## 4. A — Fix silent failures and deadlocks
@@ -1755,7 +1755,8 @@ Review round 1 (2 high, 2 medium) fixes:
 - Tests: `tests/i10-project-dir.test.ts`, 8 tests; 12 mutants caught.
 
 Known limits:
-- The policy read gate (`policyReadDenial`) still takes the shell's `cwd`.
+- The policy read gate (`policyReadDenial`) still takes the shell's `cwd`. (Moot since O1b,
+  §22.3: the gate is gone.)
 - (Fixed after a Codex review: `markerWriteDenial` resolves the tool's write target from the
   shell's dir again; from the project dir it checked another CLAUDE.md after a `cd`.)
 - The marker sweep after a Bash call does not look at the project root. A marker forged there
@@ -6973,6 +6974,15 @@ the user's call (P3). Issue: #50. O1a was released as v0.39.0 on 2026-12-02 (76c
 - 2026-12-01: verification debt (O5) as designed; add work resume and cleanup to it.
 - 2026-12-02: start, in the order below. The two rule changes (O1d fail-closed, the O5 Stop
   policy) are confirmed with the user before their release (§22.6).
+- 2026-12-02: update checkups run by themselves (track K, §17), as O1e and O1f after O1d. The
+  user chose "fixes too" and "the model evaluation runs too": on a new CLI version or model,
+  the checkup, its runs that use model tokens and its fixes go ahead without asking. Those
+  runs are `claude -p` sessions and `plugin eval` on the user's login, so they use the
+  subscription's usage, not per-call API billing (no API key or cloud provider is set here,
+  2026-12-02). This replaces three of the 2026-10-16 rules for track K (a detector only
+  notifies; every paid run and every fix needs the user's approval). A manual
+  `/cli-update-check` runs after O1b: the last checkup was CLI 2.1.305 on 2026-10-21, the CLI
+  is 2.1.334 now.
 
 ### 22.3 Steps
 
@@ -6981,7 +6991,8 @@ and a test run on the same change at the same time. The Stop asks for the tests 
 changed files (agents/test-unit.md:20), not the whole suite; the whole suite runs before a push.
 A fix after a review voids only the evidence of what it touched, not the whole change.
 
-**O1, the per-call checks.** Four releases in this order, each reviewed, fixed and tested once.
+**O1, the per-call checks.** Releases in this order (O1a–O1d; O1e and O1f, the update
+checkups, joined on 2026-12-02), each reviewed, fixed and tested once.
 Line numbers below are those of 621b99b.
 - O1a, drop the friction checks:
   - the skill rule (pre-tool-use.ts:1282, lib/skill-rule.ts): workflow skills stay, advised in
@@ -7005,6 +7016,25 @@ Line numbers below are those of 621b99b.
   - read-before-edit: only inside the editing session's project; no turn window; the agent scope
     and the compaction epoch stay; "changed since read" compares a content hash taken at the
     read or own edit (lib/file-tracker.ts stores mtime only today), not the mtime.
+  - As built (2026-12-02, after the quality and security reviews): the content goes in within
+    `KNOWLEDGE_CONTEXT_CAP` = 9,500 characters for the whole SessionStart context (Claude Code
+    shows a hook's additionalContext whole only up to 10,000), and a file that does not fit
+    gets a "Read it in full" line, never a cut (lib/knowledge-inject.ts). A changed file goes
+    in again at the next PostToolUse or UserPromptSubmit, not PreToolUse, because a denied
+    call's additionalContext is not documented to reach the model. A knowledge file counts
+    only when its path and its real path are both inside the project, and it is read through
+    `readUnder` (lib/private-files.ts: no link followed at the last step, the real path and
+    the file checked again after the read), so a link in place cannot pull an outside file
+    into the context; `decisionItems` reads policy.md the same way. Known limit: a writer that
+    swaps a dir above a knowledge file for a link and back during the read can still win a
+    narrow race (two security delta reviews, a writer flipping a dir in a tight loop: from
+    about 1 in 200 to 1 in 36,000 calls, by reader); such a writer runs as the user and could
+    read the outside file itself. Carried low: lib/session-criteria.ts still follows a link
+    at policy.md for its `test:` lines (older than O1b). read-before-edit checks a file whose
+    path or real path is under the project root or CLAUDE_PROJECT_DIR
+    (lib/read-before-edit.ts); hashes cover files up to 4 MB, larger ones keep the mtime rule.
+    `GOODBOY_POLICY_GATE=off` now turns
+    the injection off; `GOODBOY_READ_BEFORE_EDIT_WINDOW` is gone.
 - O1c, one typecheck per batch of edits: PostToolUse marks the package dirty and starts one
   coalesced background run; the Stop and the push check use its result or wait for it within
   their budget (the Stop hook has 15 s, hooks/hooks.json:69). A result binds to the inputs it
@@ -7017,7 +7047,31 @@ Line numbers below are those of 621b99b.
   :1225 outward, :2039 fatal catch, the commit scan). The hook keeps time to emit its denial
   before its own timeout (:433). Recovery is the user's: a one-time marker checked in a minimal
   outer path, and an env switch; either waives the check, neither counts as a pass.
-- Apart from the four: a Codex preflight (binary, login and model checked once and cached,
+- O1e, the CLI update checkup runs by itself (K2 of §17, widened by the user's decision of
+  2026-12-02):
+  - detection: a fail-open SessionStart reads the CLI version once; the Stop reads the main
+    session's model from new transcript entries (K2's rules for aliases and overrides). The
+    checkup state (lib/checkup.ts `observed`) records what was seen;
+  - on a new version, goodboy starts the whole `cli-update-check` run in the background (a
+    detached headless session, never inside a hook's time): changelog range, inventory,
+    health, smoke, the integration sessions, and the fixes the report proposes. Only a
+    completed run moves `lastChecked`; one run per version, and a failed run is retried once;
+  - the rails (defaults, not questions): fixes touch only the user's customizations (user and
+    project skills, agents, CLAUDE.md, settings hooks), never a plugin cache or a project's
+    source; each fixed file is copied into the run folder first and one command restores the
+    run (`checkup-revert --run <id>`); a fix inside a git repo stays uncommitted (commits and
+    pushes stay the user's); a usage cap per run (integration sessions and eval pairs), so a
+    run does not eat the usage limit the user works with, and past it the run stops and says
+    so; a run under an API key or a cloud provider stops before its first model call, since
+    that would bill per call; `GOODBOY_AUTO_CHECKUP=off` turns it off;
+  - the next SessionStart says in one line what the run found and fixed, and where the report
+    and the restore command are.
+- O1f, the model-update evaluation runs by itself (K3 of §17, on the same rails): on a new
+  model, `plugin eval` with and without each target (the K3 pilot first: two self-written
+  targets plus CLAUDE.md), screened with 3 pairs and confirmed with 10, judged as K3 says; a
+  confirmed loss is fixed by the run like O1e's fixes; safety guards are never removed on
+  saturated scores; inconclusive means keep.
+- Apart from these: a Codex preflight (binary, login and model checked once and cached,
   dropped on an auth failure; skills/run-codex-review/SKILL.md:19 finds a login failure only
   during the review), and CI on `workflow_dispatch` only (A1's contract changes with it).
 

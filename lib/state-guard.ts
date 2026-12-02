@@ -44,7 +44,7 @@ import { safeToolUseId } from './approval-marker';
 import { MAX_STATE_BYTES, readRegular, readStateText } from './safe-read';
 import { failureMarkerRoot, findProjectRoot, validationPassFile } from './validation-state';
 
-const GUARDED = /^(?:turn\.txt|oversized-logs\.json|edits\.jsonl|unswept\.jsonl|dispatch-log\.jsonl|skill-evidence\.jsonl|commit-issue-pins\.json|marker-evidence\.jsonl|project-mode-pin\.json|coverage-pin\.json|criteria-pin\.json|criteria-seen\.json|judged-weakened\.json|agent-deferral\.json|policy-seen\.json|worktrees\.txt|start-tips(?:-[0-9a-f]{16})?\.json|(?:start-pin|criteria-pin|criteria-seen)-[0-9a-f]{16}\.json|\.goodboy-last-(?:review|test)-[0-9a-f]+\.json|\.goodboy-validation-failed\.json|validation-passed\.json)$/;
+const GUARDED = /^(?:turn\.txt|oversized-logs\.json|edits\.jsonl|unswept\.jsonl|dispatch-log\.jsonl|skill-evidence\.jsonl|commit-issue-pins\.json|marker-evidence\.jsonl|project-mode-pin\.json|coverage-pin\.json|criteria-pin\.json|criteria-seen\.json|judged-weakened\.json|agent-deferral\.json|policy-seen\.json|knowledge-sent\.json|worktrees\.txt|start-tips(?:-[0-9a-f]{16})?\.json|(?:start-pin|criteria-pin|criteria-seen)-[0-9a-f]{16}\.json|\.goodboy-last-(?:review|test)-[0-9a-f]+\.json|\.goodboy-validation-failed\.json|validation-passed\.json)$/;
 const CURSOR = /^\.goodboy-last-(?:review|test)-[0-9a-f]+\.json$/;
 /** Evidence logs: a line added during a model Bash call would be forged evidence (a skill run,
  *  the user's non-project answer), so these keep only their old lines, and one the call
@@ -63,8 +63,9 @@ const EVIDENCE = /^(?:skill-evidence|marker-evidence)\.jsonl$/;
  *  (`agent-deferral.json`, lib/agent-deferral.ts, #44) is the Stop's: a call that restarted or removed it would
  *  lengthen the time the gates wait for agents. The policy watch's record (`policy-seen.json`, lib/deferral.ts, N8b) is
  *  the hooks': a call that rewrote it to the policy file's new content would make a deferral glob the call added count
- *  in this session. */
-const HOOK_ONLY = /^(?:(?:project-mode-pin|coverage-pin|criteria-pin|criteria-seen|judged-weakened|agent-deferral|policy-seen|oversized-logs)\.json|worktrees\.txt|start-tips(?:-[0-9a-f]{16})?\.json|(?:start-pin|criteria-pin|criteria-seen)-[0-9a-f]{16}\.json)$/;
+ *  in this session. The knowledge record (`knowledge-sent.json`, lib/knowledge-inject.ts, O1b) is the hooks' too: a
+ *  call that rewrote it to a file's new hash would skip the re-send of a changed knowledge file. */
+const HOOK_ONLY = /^(?:(?:project-mode-pin|coverage-pin|criteria-pin|criteria-seen|judged-weakened|agent-deferral|policy-seen|knowledge-sent|oversized-logs)\.json|worktrees\.txt|start-tips(?:-[0-9a-f]{16})?\.json|(?:start-pin|criteria-pin|criteria-seen)-[0-9a-f]{16}\.json)$/;
 
 function keptEvidenceLine(name: string, line: string): boolean {
   if (name !== 'skill-evidence.jsonl') return false;

@@ -5,10 +5,10 @@
 // rest reach the model through the SessionStart context (decisionAuthorityContext) and the
 // reviews, whose skills read `cli.ts decisions` (check-evidence, check-spec-coverage).
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve as resolvePath } from 'node:path';
 import { knowledgeRoot, parsePolicyEntries, POLICY_FILE, KNOWLEDGE_SKILL } from './project-knowledge';
 import { projectMode } from './project-mode';
+import { readUnder } from './private-files';
 
 export type Decide = 'ai' | 'human';
 
@@ -35,7 +35,7 @@ export const DEFAULT_DECISIONS: readonly DecisionItem[] = [
   { id: 'G-exception', title: 'an exception to a policy entry or a goodboy rule', decide: 'human', origin: 'goodboy' },
   { id: 'G-wording', title: 'wording and tone of user-facing text', decide: 'human', origin: 'goodboy' },
   { id: 'G-blocked', title: 'an ai check that ended blocked (no evidence could decide it)', decide: 'human', origin: 'goodboy' },
-  { id: 'G-knowledge', title: 'the project knowledge files are read', decide: 'ai', evidence: 'the read log', enforcedBy: 'policy read gate', origin: 'goodboy' },
+  { id: 'G-knowledge', title: "the project knowledge files are in the session's context", decide: 'ai', evidence: 'SessionStart puts their content in, and a changed file is put in again', enforcedBy: 'knowledge injection', origin: 'goodboy' },
   { id: 'G-read', title: 'a file is read before it is edited', decide: 'ai', evidence: 'the read log', enforcedBy: 'read-before-edit', origin: 'goodboy' },
   { id: 'G-claims', title: 'cited code exists', decide: 'ai', evidence: 'file:line citations against the files read', enforcedBy: 'claim check', origin: 'goodboy' },
   { id: 'G-types', title: 'types check', decide: 'ai', evidence: "the project's typecheck command after each edit", enforcedBy: 'auto-verify', origin: 'goodboy' },
@@ -62,8 +62,10 @@ export function decisionItems(cwd: string): DecisionItem[] {
   const items = [...DEFAULT_DECISIONS];
   if (!policyExists) return items;
   try {
-    const p = join(root, POLICY_FILE);
-    if (existsSync(p) && statSync(p).size <= MAX_POLICY_BYTES) items.push(...policyDecisions(readFileSync(p, 'utf8')));
+    // Only a policy file inside the project, read the way the knowledge injection reads it (readUnder): a link at it
+    //   that points outside would put another file's headings into the context (O1b security delta review).
+    const r = readUnder(root, join(root, POLICY_FILE), MAX_POLICY_BYTES);
+    if (typeof r === 'object') items.push(...policyDecisions(r.bytes.toString('utf8')));
   } catch {
     // unreadable: the defaults still hold (the SessionStart notice warns about the file)
   }

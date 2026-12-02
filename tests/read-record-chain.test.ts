@@ -1,4 +1,4 @@
-// End-to-end read-record chain (stabilization plan A2, A7).
+// End-to-end read-record chain (stabilization plan A2, A7; O1b: records carry mtime and content hash).
 // PostToolUse writes read records; PreToolUse gates on them (read-before-edit; the re-Read denial, H2-01,
 // was removed in O1a, plan §22.3, and a full re-Read passes now). Other tests seed reads.jsonl
 // directly, so a PostToolUse that stopped recording reads would break every real session
@@ -6,6 +6,7 @@
 // real hooks in sequence against one TMPDIR.
 
 import { afterEach, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -97,21 +98,21 @@ describe('read-record chain: PostToolUse record -> PreToolUse decision (A2)', ()
 });
 
 /** The read records the PostToolUse hooks wrote for the sandbox's session. */
-function readRecords(box: { tmp: string; sessionId: string }): Array<{ file: string; partial?: boolean; range?: [number, number]; mtime?: number }> {
+function readRecords(box: { tmp: string; sessionId: string }): Array<{ file: string; mtime?: number; hash?: string }> {
   const path = join(box.tmp, `goodboy-session-${box.sessionId}`, 'reads.jsonl');
   if (!existsSync(path)) return [];
   return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 
-describe('read records tell a full read from a partial one (A7)', () => {
-  test('a full Read is recorded without the partial flag, with the file mtime', async () => {
+describe('read records carry the mtime and the content hash (O1b)', () => {
+  test('a full Read is recorded with the file mtime and the sha256 of its content', async () => {
     const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.file });
     const [rec, ...rest] = readRecords(box);
     expect(rest).toEqual([]);
     expect(rec!.file).toBe(box.file);
-    expect(rec!.partial).toBeUndefined();
     expect(typeof rec!.mtime).toBe('number');
+    expect(rec!.hash).toBe(createHash('sha256').update(readFileSync(box.file)).digest('hex'));
   });
 
   test('a full Read after a full Read is not denied: the re-Read denial is gone (O1a)', async () => {
@@ -120,25 +121,13 @@ describe('read records tell a full read from a partial one (A7)', () => {
     expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(false);
   });
 
-  test('Read(limit) is recorded as partial with its line range', async () => {
+  test('a partial Read (limit, pages) and a Bash head or cat are reads of the file: one record each, with the whole file\'s hash', async () => {
     const box = newSandbox();
+    const hash = createHash('sha256').update(readFileSync(box.file)).digest('hex');
     await runHook(POST, box, 'Read', { file_path: box.file, limit: 20 });
-    expect(readRecords(box).map((r) => [r.partial, r.range])).toEqual([[true, [1, 20]]]);
-  });
-
-  test('head -n is recorded as partial; cat as full', async () => {
-    const box = newSandbox();
-    await runHook(POST, box, 'Bash', { command: `head -n 3 ${box.file}` });
-    expect(readRecords(box).map((r) => r.partial)).toEqual([true]);
-
-    const box2 = newSandbox();
-    await runHook(POST, box2, 'Bash', { command: `cat ${box2.file}` });
-    expect(readRecords(box2).map((r) => r.partial)).toEqual([undefined]);
-  });
-
-  test('Read with pages is recorded as partial (a PDF range), without a line range', async () => {
-    const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.file, pages: '6-10' });
-    expect(readRecords(box).map((r) => [r.partial, r.range])).toEqual([[true, undefined]]);
+    await runHook(POST, box, 'Bash', { command: `head -n 3 ${box.file}` });
+    await runHook(POST, box, 'Bash', { command: `cat ${box.file}` });
+    expect(readRecords(box).map((r) => [r.file, r.hash])).toEqual([1, 2, 3, 4].map(() => [box.file, hash]));
   });
 });

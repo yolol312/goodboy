@@ -2194,7 +2194,7 @@ function main(): void {
       //   윈도우를 길게(기본 30턴) 잡아도 압축 직후 오차단이 없다. fail-open.
       //   v0.37.2: the drop is in tokens (more than dropPct % of the current limit), not in percent points. The
       //   percent also falls when the limit estimate moves from 200k to 1M as the tokens pass 200k (96.7 % → 20.2 %
-      //   with no compaction), and that cleared the reads and re-armed the policy read gate and read-before-edit.
+      //   with no compaction), and that cleared the reads, so read-before-edit asked for every file again.
       try {
         if (usage) {
           const st = readHabitState(sessionId);
