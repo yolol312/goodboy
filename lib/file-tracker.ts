@@ -293,17 +293,16 @@ function readRecords(dir: string, fileName: string): TrackRecord[] {
   }
 }
 
-/** A Read tool call that shows only part of the file (A7). Shared by PostToolUse (record)
- *  and the PreToolUse re-Read exemption so the two cannot drift — the A7 bug was this
- *  predicate missing `pages` in one of them. */
+/** A Read tool call that shows only part of the file (A7): `offset`, `limit` or `pages`.
+ *  PostToolUse records such a read as partial. */
 export function isPartialRead(toolInput: Record<string, unknown>): boolean {
   return toolInput.offset !== undefined || toolInput.limit !== undefined || toolInput.pages !== undefined;
 }
 
 /** Read 도구 호출 시 기록. PostToolUse hook이 호출.
- *  H2-01: mtime(파일 수정시각 mtimeMs)을 함께 기록하면 재-Read 게이트가
- *  "그 사이 파일이 바뀌었는지"를 판정할 수 있다. mtime 미지정도 허용(하위호환).
- *  D2: agent(agent_id)를 기록하면 재-Read 게이트가 에이전트별로 스코프해 판정한다. */
+ *  The mtime (mtimeMs) lets read-before-edit and the policy read gate tell whether the file
+ *  changed since; it may be missing (older lines). The agent (agent_id) scopes the record to
+ *  the agent that read it. */
 export function recordRead(
   sessionId: string,
   filePath: string,
@@ -372,77 +371,16 @@ export function readRangesSince(sessionId: string, filePath: string, mtime: numb
 
 /** filePath가 최근 withinTurns 안에 Read 됐는지 확인.
  *  agent 지정 시 그 에이전트 스코프의 기록만 본다(미지정 = 스코프 무시, 전체 매칭).
- *  fullOnly: ignore partial reads (A7) — the re-Read gate must not treat "saw lines 1–20"
- *  as "already has the whole file"; read-before-edit keeps accepting partial reads. */
+ *  A partial read counts too. */
 export function wasFileReadRecently(
   sessionId: string,
   filePath: string,
   currentTurn: number,
   withinTurns: number,
   agent?: string,
-  fullOnly?: boolean,
 ): boolean {
   const dir = ensureSessionDir(sessionId);
   const records = readRecords(dir, 'reads.jsonl');
-  const target = normalize(filePath);
-  const cutoff = currentTurn - withinTurns;
-  for (const r of records) {
-    if (agent !== undefined && recordScope(r) !== agent) continue;
-    if (fullOnly === true && r.partial === true) continue;
-    if (r.file === target && r.turn >= cutoff && r.turn <= currentTurn) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** H2-01: filePath를 최근 withinTurns 안에 Read한 기록 중 가장 최근(높은 turn)의 mtime.
- *  기록이 없거나 mtime이 없으면 null. 재-Read 게이트가 "그 사이 파일 변경 여부"를
- *  판정하는 데 사용한다(mtime을 모르면 null → 게이트는 fail-open으로 허용). */
-export function getRecentReadMtime(
-  sessionId: string,
-  filePath: string,
-  currentTurn: number,
-  withinTurns: number,
-  agent?: string,
-  fullOnly?: boolean,
-): number | null {
-  const dir = ensureSessionDir(sessionId);
-  const records = readRecords(dir, 'reads.jsonl');
-  const target = normalize(filePath);
-  const cutoff = currentTurn - withinTurns;
-  let best: number | null = null;
-  let bestTurn = -Infinity;
-  for (const r of records) {
-    if (agent !== undefined && recordScope(r) !== agent) continue;
-    if (fullOnly === true && r.partial === true) continue;
-    if (
-      r.file === target &&
-      r.turn >= cutoff &&
-      r.turn <= currentTurn &&
-      typeof r.mtime === 'number'
-    ) {
-      if (r.turn >= bestTurn) {
-        bestTurn = r.turn;
-        best = r.mtime;
-      }
-    }
-  }
-  return best;
-}
-
-/** filePath가 최근 withinTurns 안에 Edit/Write 됐는지 확인.
- *  FRICTION #4: 세션 내에서 Write/생성한 파일은 이미 내용을 알고 있으므로
- *  read-before-edit를 만족시켜야 한다. wasFileReadRecently를 그대로 미러링. */
-export function wasFileEditedRecently(
-  sessionId: string,
-  filePath: string,
-  currentTurn: number,
-  withinTurns: number,
-  agent?: string,
-): boolean {
-  const dir = ensureSessionDir(sessionId);
-  const records = readRecords(dir, 'edits.jsonl');
   const target = normalize(filePath);
   const cutoff = currentTurn - withinTurns;
   for (const r of records) {
@@ -453,6 +391,7 @@ export function wasFileEditedRecently(
   }
   return false;
 }
+
 
 /** The turn counter's file name; only the Stop writes it, and the state guard keeps it from
  *  going down, or up by more than a Stop's worth, during a model Bash call (lib/state-guard.ts, #12). */

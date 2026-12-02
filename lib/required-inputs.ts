@@ -261,6 +261,9 @@ export const ASK_WHEN_UNCLEAR_INSTRUCTION = [
   '   explicit assumption in the rationale section (`## 근거` > `가정`, or `## Rationale` > `Assumptions`).',
   '3. If the facts are already there, or this is a question, a conversation or a small decision,',
   '   do not ask; go ahead.',
+  '4. For a code change, the goodboy workflow skill that fits (fix-bug, add-feature,',
+  '   refactor-code, diagnose-failure, prepare-migration, write-doc) guides its steps; nothing',
+  '   waits for one (advice since O1a, plan §22.3).',
   '(ask when unclear, B2)',
 ].join('\n');
 

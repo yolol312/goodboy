@@ -106,10 +106,6 @@ export function requiredKnowledgeFiles(root: string): string[] {
   return candidateKnowledgeFiles(root).filter(readableText);
 }
 
-export function isRequiredKnowledgeFile(cwd: string, absPath: string): boolean {
-  return requiredKnowledgeFiles(knowledgeRoot(cwd).root).includes(resolvePath(absPath));
-}
-
 function lineCount(text: string): number {
   if (text === '') return 0;
   return text.split('\n').length - (text.endsWith('\n') ? 1 : 0);

@@ -246,7 +246,7 @@ function main(): void {
           updatedAt: new Date().toISOString(),
         });
         // (G1) A typed workflow command arrives as the prompt itself (G0 M12) and the skill
-        //   runs without a Skill tool call, so the typed command is the skill rule's evidence.
+        //   runs without a Skill tool call, so the typed command is recorded as the skill run.
         recordSkillEvidence(sessionId, { k: 'skill', t: Date.now(), name: cmd, typed: true });
       } catch (err) {
         hookError(sessionId, 'user-prompt-submit', 'state write error', err);

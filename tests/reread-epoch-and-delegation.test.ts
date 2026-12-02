@@ -1,5 +1,6 @@
-// H2-01 보강 2종 테스트:
-//   (1) epoch 리셋 — 컨텍스트 점유율 급락(=압축)을 감지하면 read 기록을 비운다.
+// Read-record tests that outlived the re-Read denial (H2-01, removed in O1a, plan §22.3):
+//   (1) epoch 리셋 — 컨텍스트 점유율 급락(=압축)을 감지하면 read 기록을 비운다
+//       (read-before-edit and the policy read gate read those records).
 //   (2) 위임 재독 주의 — 메인이 읽은 파일 경로가 위임 프롬프트에 있으면 비차단 경고.
 
 import { afterEach, describe, expect, test } from 'bun:test';
@@ -96,7 +97,7 @@ function stopInput(sessionId: string, cwd: string, transcript: string): Record<s
   return { session_id: sessionId, cwd, hook_event_name: 'Stop', transcript_path: transcript };
 }
 
-describe('H2-01 epoch 리셋 — 압축 감지 시 read 기록 초기화', () => {
+describe('epoch 리셋 — 압축 감지 시 read 기록 초기화', () => {
   test('점유율 급락(60%→30%) → reads.jsonl 삭제', async () => {
     const { tmp, cwd, sessionId } = newSandbox();
     const dir = sessionDir(tmp, sessionId);

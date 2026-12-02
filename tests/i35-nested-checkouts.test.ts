@@ -427,7 +427,7 @@ describe('#35: a call run in a nested checkout is judged for a project-dir path 
       cwd,
       'pre-tool-use.ts',
       { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { file_path: file, content: 'export const v = 1;\n' }, ...(agent ? { agent_type: agent, agent_id: 'x1' } : {}) },
-      { GOODBOY_REASONING_GATE: 'off', GOODBOY_SKILL_GATE: 'on' },
+      { GOODBOY_REASONING_GATE: 'off' },
     );
     const out = JSON.parse(text || '{}') as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
     return { denied: out.hookSpecificOutput?.permissionDecision === 'deny', reason: out.hookSpecificOutput?.permissionDecisionReason ?? '' };
@@ -448,16 +448,5 @@ describe('#35: a call run in a nested checkout is judged for a project-dir path 
     expect(code.denied).toBe(true);
     expect(code.reason).toContain('test files only');
     expect((await pre(w, B, 'Write', join(w.A, 'tests', 'new.test.ts'), 'goodboy:test-unit')).denied).toBe(false);
-  });
-
-  test('the skill rule judges A/src/calc.ts from B as project code too (the main session needs a workflow skill)', async () => {
-    const w = world();
-    await startSession(w);
-    const B = join(w.A, 'wt', 'b');
-    worktree(w, B, w.Y);
-    const out = await pre(w, B, 'Write', join(w.A, 'src', 'calc.ts'));
-    expect(out.denied).toBe(true);
-    expect(out.reason).toContain('workflow');
-    expect((await pre(w, B, 'Write', join(tmp(), 'probe.ts'))).denied).toBe(false); // outside the project: exempt
   });
 });

@@ -7,7 +7,7 @@ import { approvalMarkerRelPath } from '../lib/approval-marker';
 // 위험도 게이트(2-B) 통합 테스트.
 //   - 변경 도구(Bash 등)에만 적용, read-only(Read)는 통과.
 //   - state.sessionId가 현재 세션과 일치할 때만 적용(커밋된/타세션 잔재는 무시).
-//   Bash를 쓰는 이유: read-before-edit/추론/H2-01 게이트를 거치지 않고 위험 게이트(D)에 바로 도달한다.
+//   Bash를 쓰는 이유: read-before-edit/추론 게이트를 거치지 않고 위험 게이트(D)에 바로 도달한다.
 
 const HOOK = resolve(import.meta.dir, '..', 'hooks', 'pre-tool-use.ts');
 const tmpDirs: string[] = [];
@@ -137,7 +137,7 @@ describe('pre-tool-use risk gate (2-B)', () => {
     const cwd = newCwd();
     seedRiskyState(cwd, 'sess-A');
     const f = join(cwd, 'x.ts');
-    writeFileSync(f, 'hello', 'utf8'); // 처음 읽는 파일 → H2-01 통과
+    writeFileSync(f, 'hello', 'utf8'); // 처음 읽는 파일
     const out = await runTool(cwd, 'sess-A', 'Read', { file_path: f });
     expect(isDenied(out)).toBe(false);
   });

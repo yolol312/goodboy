@@ -48,9 +48,8 @@ const GUARDED = /^(?:turn\.txt|oversized-logs\.json|edits\.jsonl|unswept\.jsonl|
 const CURSOR = /^\.goodboy-last-(?:review|test)-[0-9a-f]+\.json$/;
 /** Evidence logs: a line added during a model Bash call would be forged evidence (a skill run,
  *  the user's non-project answer), so these keep only their old lines, and one the call
- *  created is removed (track H). The exception is a skill-gap note: the skill rule asks the
- *  model to record it through `cli.ts skill-gap` from Bash, and it is the model's own note
- *  (H1 review: dropping it kept the skill rule denying). */
+ *  created is removed (track H). The exception is a skill-gap note: the model records it through
+ *  `cli.ts skill-gap` from Bash, and it is the model's own note (H1 review). */
 const EVIDENCE = /^(?:skill-evidence|marker-evidence)\.jsonl$/;
 /** Written only by SessionStart (the pins) and the Stop (the criteria it required, the weakened
  *  tests a review judged): one a Bash call created would set the session's start or criteria

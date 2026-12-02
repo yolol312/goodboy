@@ -171,7 +171,7 @@ describe('through the hooks', () => {
     for (const f of ['.goodboy/policy.md', 'ARCH.md']) {
       const abs = join(d, f);
       for (let i = 0; i < 2; i++) {
-        // The second Read of a required file is not stopped by the re-Read gate.
+        // The second Read of a required file is allowed (no re-Read denial since O1a).
         expect((await hook('pre-tool-use', d, { session_id: s, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: abs }, tool_use_id: `r${i}` })).hookSpecificOutput?.permissionDecision).not.toBe('deny');
         await hook('post-tool-use', d, { session_id: s, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: abs }, tool_response: {} });
       }

@@ -368,16 +368,16 @@ function main(): void {
           if (fp) {
             // The file tools collapse `..` by name (lib/file-tracker.ts fileToolPath): the file read is that one.
             const absFp = fileToolPath(cwd, fp);
-            // H2-01: Read 시점의 파일 mtime을 함께 기록해 재-Read 게이트가
-            // "그 사이 파일이 바뀌었는지"를 판정할 수 있게 한다. stat 실패는 무시(mtime 생략).
+            // The file's mtime at the read lets read-before-edit and the policy read gate tell
+            //   whether it changed since. A failed stat leaves it out.
             let mtime: number | undefined;
             try {
               mtime = statSync(absFp).mtimeMs;
             } catch {
               mtime = undefined;
             }
-            // A7: offset/limit/pages reads are partial; the re-Read gate ignores them. Their line
-            //   range is kept for the policy read gate (track H).
+            // A7: offset/limit/pages reads are partial. Their line range is kept for the policy
+            //   read gate (track H).
             const shown = readShownRange(toolInput, toolResponse);
             recordRead(sessionId, absFp, turn, mtime, agentId, shown.partial, shown.range);
           }

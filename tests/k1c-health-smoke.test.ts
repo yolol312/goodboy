@@ -341,7 +341,7 @@ describe("goodboy's smoke cases", () => {
       expect(tmpdir()).toBe(own);
       const results = await runSmoke(GOODBOY_CASES, RUN, REPO);
       expect(results.map((r) => ({ name: r.name, ok: r.ok, why: r.steps.find((s) => !s.ok)?.why }))).toEqual(GOODBOY_CASES.map((c) => ({ name: c.name, ok: true, why: undefined })));
-      expect(results[1]!.steps.map((s) => s.decision)).toEqual(['allow', 'deny', 'allow', 'deny', 'allow', 'allow', 'allow', 'block']);
+      expect(results[1]!.steps.map((s) => s.decision)).toEqual(['allow', 'allow', 'deny', 'allow', 'allow', 'allow', 'block']);
       expect(readdirSync(own)).toEqual([]);
     } finally {
       process.env.TMPDIR = saved;

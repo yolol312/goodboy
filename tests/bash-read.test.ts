@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { classifyBashRead, classifyBashReadDetailed, safeMtime } from '../lib/bash-read';
 
-// A7: partial readers (head/tail/sed -n) are tagged so the re-Read gate can ignore them.
+// A7: partial readers (head/tail/sed -n) are tagged so a partial view is not taken for a full one (read-before-edit, the policy read gate).
 describe('classifyBashReadDetailed — partial flags (A7)', () => {
   const sandbox = (): string => {
     const cwd = mkdtempSync(join(tmpdir(), 'goodboy-brd-'));

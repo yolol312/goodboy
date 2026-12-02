@@ -1,11 +1,12 @@
 // End-to-end read-record chain (stabilization plan A2, A7).
-// PostToolUse writes read records; PreToolUse gates on them. Other tests seed reads.jsonl
+// PostToolUse writes read records; PreToolUse gates on them (read-before-edit; the re-Read denial, H2-01,
+// was removed in O1a, plan §22.3, and a full re-Read passes now). Other tests seed reads.jsonl
 // directly, so a PostToolUse that stopped recording reads would break every real session
 // (all edits of existing files denied) while the suite stayed green. These tests run both
 // real hooks in sequence against one TMPDIR.
 
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -95,39 +96,49 @@ describe('read-record chain: PostToolUse record -> PreToolUse decision (A2)', ()
   });
 });
 
-describe('re-Read gate counts only full reads (A7)', () => {
-  test('control: full Read then full Read of an unchanged file is denied', async () => {
+/** The read records the PostToolUse hooks wrote for the sandbox's session. */
+function readRecords(box: { tmp: string; sessionId: string }): Array<{ file: string; partial?: boolean; range?: [number, number]; mtime?: number }> {
+  const path = join(box.tmp, `goodboy-session-${box.sessionId}`, 'reads.jsonl');
+  if (!existsSync(path)) return [];
+  return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+
+describe('read records tell a full read from a partial one (A7)', () => {
+  test('a full Read is recorded without the partial flag, with the file mtime', async () => {
     const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.file });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(true);
+    const [rec, ...rest] = readRecords(box);
+    expect(rest).toEqual([]);
+    expect(rec!.file).toBe(box.file);
+    expect(rec!.partial).toBeUndefined();
+    expect(typeof rec!.mtime).toBe('number');
   });
 
-  test('Read(limit) then full Read is allowed', async () => {
+  test('a full Read after a full Read is not denied: the re-Read denial is gone (O1a)', async () => {
+    const box = newSandbox();
+    await runHook(POST, box, 'Read', { file_path: box.file });
+    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(false);
+  });
+
+  test('Read(limit) is recorded as partial with its line range', async () => {
     const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.file, limit: 20 });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(false);
+    expect(readRecords(box).map((r) => [r.partial, r.range])).toEqual([[true, [1, 20]]]);
   });
 
-  test('head -n then full Read is allowed; cat then full Read is denied', async () => {
+  test('head -n is recorded as partial; cat as full', async () => {
     const box = newSandbox();
     await runHook(POST, box, 'Bash', { command: `head -n 3 ${box.file}` });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(false);
+    expect(readRecords(box).map((r) => r.partial)).toEqual([true]);
 
     const box2 = newSandbox();
     await runHook(POST, box2, 'Bash', { command: `cat ${box2.file}` });
-    expect(denied(await runHook(PRE, box2, 'Read', { file_path: box2.file }))).toBe(true);
+    expect(readRecords(box2).map((r) => r.partial)).toEqual([undefined]);
   });
 
-  test('Read with pages is a partial read (PDF ranges past the first one stay readable)', async () => {
+  test('Read with pages is recorded as partial (a PDF range), without a line range', async () => {
     const box = newSandbox();
-    await runHook(POST, box, 'Read', { file_path: box.file });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file, pages: '6-10' }))).toBe(false);
-  });
-
-  test('the deny message points to partial reads as the way out', async () => {
-    const box = newSandbox();
-    await runHook(POST, box, 'Read', { file_path: box.file });
-    const out = await runHook(PRE, box, 'Read', { file_path: box.file });
-    expect(out.hookSpecificOutput?.permissionDecisionReason).toContain('offset/limit');
+    await runHook(POST, box, 'Read', { file_path: box.file, pages: '6-10' });
+    expect(readRecords(box).map((r) => [r.partial, r.range])).toEqual([[true, undefined]]);
   });
 });

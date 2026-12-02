@@ -107,11 +107,10 @@ export const GOODBOY_CASES: SmokeCase[] = [
     steps: [{ hook: 'session-start', event: 'SessionStart', input: () => ({ source: 'startup' }), expect: { decision: 'allow', includes: 'no .goodboy/policy.md' } }],
   },
   {
-    name: 'edit gates: the skill rule and read-before-edit deny, a read lets the edit pass, Stop asks for review',
+    name: 'edit gates: read-before-edit denies, a read lets the edit pass, Stop asks for review',
     source: 'goodboy',
     steps: [
       { hook: 'user-prompt-submit', event: 'UserPromptSubmit', input: () => ({ prompt: `fix the bug in ${SRC}` }), expect: { decision: 'allow', includes: 'self-assessment' }, consequence: () => ({ file: 'dispatch-log.jsonl', includes: '"k":"prompt"' }) },
-      { hook: 'pre-tool-use', event: 'PreToolUse', input: edit, expect: { decision: 'deny', includes: 'skill rule' }, consequence: gate('skill-rule', 'deny') },
       { hook: 'post-tool-use', event: 'PostToolUse', input: () => ({ tool_name: 'Skill', tool_input: { skill: 'goodboy:fix-bug' }, tool_response: 'ok' }), expect: { decision: 'allow' }, consequence: () => ({ file: 'skill-evidence.jsonl', includes: '"name":"fix-bug"' }) },
       { hook: 'pre-tool-use', event: 'PreToolUse', input: edit, expect: { decision: 'deny', includes: 'Read this file' }, consequence: gate('read-before-edit', 'deny') },
       {

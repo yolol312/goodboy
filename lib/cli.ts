@@ -1286,10 +1286,10 @@ function cmdReviewAxes(cwd: string, args: string[], projectDir: string = cwd): v
   );
 }
 
-// ---- command: skill-gap (track G skill rule) ----
+// ---- command: skill-gap (track G; optional since O1a) ----
 
-/** Records why no workflow skill fits the current change, so the skill rule lets main-session
- *  code edits go on; the note also goes to the persistent log for the monthly review. */
+/** Records why no workflow skill fits the current change, in the session's records and in the
+ *  persistent log for the monthly review. Nothing waits for it since O1a (plan §22.3). */
 async function cmdSkillGap(cwd: string, args: string[]): Promise<void> {
   const i = args.indexOf('--session');
   const sessionId = i >= 0 ? (args[i + 1] ?? '').trim() : '';

@@ -1,10 +1,10 @@
 // Partial reads through the real hooks (stabilization plan A7), PostToolUse -> PreToolUse.
 // Complements read-record-chain.test.ts: PDF page ranges (the plan's "pages 6-10 after 1-5"
-// case), the PostToolUse side of `pages`, read-before-edit still accepting partial reads,
-// and the mtime comparison using the last *full* read.
+// case), the PostToolUse side of `pages`, and read-before-edit still accepting partial reads.
+// (The re-Read denial these once fed, H2-01, was removed in O1a, plan §22.3.)
 
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -79,7 +79,13 @@ async function runHook(hook: string, box: Box, toolName: string, toolInput: Reco
 
 const denied = (o: Out): boolean => o.hookSpecificOutput?.permissionDecision === 'deny';
 
-describe('re-Read gate and PDF page ranges (A7)', () => {
+function readRecords(box: Box): Array<{ file: string; partial?: boolean; range?: [number, number] }> {
+  const path = join(box.tmp, `goodboy-session-${box.sessionId}`, 'reads.jsonl');
+  if (!existsSync(path)) return [];
+  return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+
+describe('PDF page ranges (A7)', () => {
   test('Read pages 1-5, then pages 6-10 of the same PDF is allowed', async () => {
     const box = newSandbox();
     expect(denied(await runHook(PRE, box, 'Read', { file_path: box.pdf, pages: '1-5' }))).toBe(false);
@@ -87,16 +93,11 @@ describe('re-Read gate and PDF page ranges (A7)', () => {
     expect(denied(await runHook(PRE, box, 'Read', { file_path: box.pdf, pages: '6-10' }))).toBe(false);
   });
 
-  test('a pages read is recorded as partial: a later full Read is allowed', async () => {
+  test('a pages read is recorded as partial, so it does not stand for a full view', async () => {
     const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.pdf, pages: '1-5' });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.pdf }))).toBe(false);
-  });
-
-  test('control: a full Read of the PDF, then another full Read, is denied', async () => {
-    const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.pdf });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.pdf }))).toBe(true);
+    expect(readRecords(box).map((r) => r.partial)).toEqual([true, undefined]);
   });
 });
 
@@ -108,22 +109,10 @@ describe('partial reads elsewhere (A7)', () => {
     expect(denied(out)).toBe(false);
   });
 
-  test('the changed-file check compares against the last full read, not a later partial one', async () => {
-    const box = newSandbox();
-    // Full read at mtime M1.
-    await runHook(POST, box, 'Read', { file_path: box.file });
-    // The file changes outside the agent's tools (M2), then the agent reads only part of it.
-    const later = new Date(statSync(box.file).mtimeMs + 60_000);
-    utimesSync(box.file, later, later);
-    await runHook(POST, box, 'Read', { file_path: box.file, offset: 1, limit: 5 });
-    // The full view the agent holds is stale (M1 != M2), so a full re-Read is legitimate.
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(false);
-  });
-
-  test('control: full read, no change, partial read, then full Read is still denied', async () => {
+  test('an offset/limit Read is recorded with its range next to the full read of the same file', async () => {
     const box = newSandbox();
     await runHook(POST, box, 'Read', { file_path: box.file });
     await runHook(POST, box, 'Read', { file_path: box.file, offset: 1, limit: 5 });
-    expect(denied(await runHook(PRE, box, 'Read', { file_path: box.file }))).toBe(true);
+    expect(readRecords(box).map((r) => [r.partial, r.range])).toEqual([[undefined, undefined], [true, [1, 5]]]);
   });
 });

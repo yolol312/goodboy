@@ -389,23 +389,7 @@ describe('the hooks use the classifier', () => {
     await p.exited;
     return out;
   }
-  const gateLog = (x: Box) => {
-    try {
-      return readFileSync(join(x.b, `goodboy-session-${x.s}`, 'gate-log.jsonl'), 'utf8');
-    } catch {
-      return '';
-    }
-  };
   const human = (key: string, globs: string) => ['## P1 Mockups', '- decide: human', '- source: user 2026-10-17', `- ${key}: ${globs}`, ''].join('\n');
-
-  test('AC-3: the skill rule applies to code under docs/, not to a document', async () => {
-    const x = box();
-    const write = (rel: string) => hook(x, 'pre-tool-use.ts', { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(x.cwd, rel), content: 'x\n' } }, { GOODBOY_SKILL_GATE: 'on' });
-    await write('docs/tool.ts');
-    await write('docs/guide.md');
-    expect(gateLog(x)).toContain('"gate":"skill-rule","decision":"deny","reason":"docs/tool.ts"');
-    expect(gateLog(x)).not.toContain('docs/guide.md');
-  }, 30_000);
 
   test("AC-6: the Stop honours the user's pinned static-preview glob; without it the same page needs a test", async () => {
     const stopAfterEdit = async (policy: string) => {

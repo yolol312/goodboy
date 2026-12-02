@@ -107,7 +107,6 @@ async function runBash(
       ...process.env,
       TMPDIR: cwd,
       GOODBOY_CAT_DENY_BYTES: String(THRESHOLD),
-      GOODBOY_BASH_SEARCH_GATE: 'off',
       ...extraEnv,
     },
     stdin: new TextEncoder().encode(payload),

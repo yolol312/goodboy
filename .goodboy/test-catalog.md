@@ -3,7 +3,7 @@
 Feature → test type, generated from the test files by goodboy (`cli.ts test-catalog`).
 Regenerate it instead of editing it; the docs rule compares it with a fresh copy.
 
-Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
+Totals: unit 278 files, 5450 tests; e2e 2 files, 53 tests.
 
 | Feature | Type | File | Tests |
 |---|---|---|---|
@@ -39,7 +39,7 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | PostToolUse: skill effort notice; legacy result writer, hook level; changed-line coverage from a real report, into test-write; role limits of the test agents, through the PreToolUse hook | unit | tests/g2-e2e-hooks.test.ts | 6 |
 | test results: suites per type; test results: coverage, recorded not gated; review results: Codex; changed-line coverage; skill effort notice; agent outcomes | unit | tests/g2-results.test.ts | 16 |
 | workflow skills | unit | tests/g3-workflow-skills.test.ts | 4 |
-| 게이트 로그 (E1); 상태 스냅샷 (E1); 컨텍스트 측정 canary (E1) | unit | tests/gate-log.test.ts | 6 |
+| 게이트 로그 (E1); 상태 스냅샷 (E1); 컨텍스트 측정 canary (E1) | unit | tests/gate-log.test.ts | 7 |
 | gateMessage; isGateMessage | unit | tests/gate-message.test.ts | 6 |
 | the marker; through the hooks; evidence logs under the state guard | unit | tests/h1-project-mode.test.ts | 11 |
 | policy read gate and the Read tool default cap | unit | tests/h2-default-read-cap.test.ts | 1 |
@@ -52,20 +52,20 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | merged rules; PreToolUse; after a Bash call | unit | tests/hosts-guard.test.ts | 10 |
 | diff coverage; the gaps; replace refs; exemptions; through test-write and the Stop hook | unit | tests/i1-changed-lines.test.ts | 50 |
 | projectDir; the Stop gates after a cd into a subdir; PreToolUse after a cd into a subdir; I10 review: worktrees, approval paths, the CLI | unit | tests/i10-project-dir.test.ts | 11 |
-| the document class; the pre-edit guidance (B2); the review gate, end to end | unit | tests/i1b-doc-guidance.test.ts | 12 |
+| the document class; the pre-edit guidance (B2); the review gate, end to end | unit | tests/i1b-doc-guidance.test.ts | 13 |
 | requirements; the stage pinned at the session start (I11, #20); policy entries with a test line; the session criteria; a product criterion is never met by a document; end to end | unit | tests/i2-acceptance.test.ts | 51 |
 | net change: an edit restored to the start blob; content freshness: a record made on the content the file has now; all gaps at once; forbidden patterns on added lines; forbidden patterns: a test file git does not show as changed; subprocess evidence through the hook | unit | tests/i23-gate-scope-stop.test.ts | 26 |
 | net change: netChangedEdits; net change: files git cannot hash safely; changedLines: an added line that looks like a file header; changedLines limited to paths; net change: a file that vanished; content freshness: freshFor | unit | tests/i23-gate-scope.test.ts | 65 |
 | net change: an edit restored to the start blob needs no review; content freshness: a review made on the content the file has now; withSameContent: which list of files a record names (in-process) | unit | tests/i26-review-net-change.test.ts | 9 |
 | needsTests: the harness is a test means when its marker is a regular file; the Stop test gate: a session that edits only testkit/ files | unit | tests/i28-testkit-harness.test.ts | 11 |
-| openedPath: the path the OS opens; the recorder stores the path a file tool opens (`..` collapsed by name), and each such edit needs a test at the Stop gate; read-before-edit: a file tool by name, a Bash read by the file the OS opens; MultiEdit and the re-Read gate use the path a file tool opens | unit | tests/i29-dotdot-links.test.ts | 15 |
-| the class of a path; a preview is static only when its content is; the content check cannot be talked around; round 2: fail closed where the browser reads differently; what needs a test; the hooks use the classifier | unit | tests/i3-verification-scope.test.ts | 33 |
+| openedPath: the path the OS opens; the recorder stores the path a file tool opens (`..` collapsed by name), and each such edit needs a test at the Stop gate; read-before-edit: a file tool by name, a Bash read by the file the OS opens; MultiEdit and the Read recorder use the path a file tool opens | unit | tests/i29-dotdot-links.test.ts | 15 |
+| the class of a path; a preview is static only when its content is; the content check cannot be talked around; round 2: fail closed where the browser reads differently; what needs a test; the hooks use the classifier | unit | tests/i3-verification-scope.test.ts | 32 |
 | needsTests: fixed housekeeping names need no test record; needsTests: an empty .gitkeep/.keep; needsTests: package.json and plugin.json with only a version change; blobAtCommit: a file at a commit, or null; needsTests: a test-named path is trusted only inside the repo; needsTests: a dangling test-named link is not trusted | unit | tests/i30-metadata-no-test.test.ts | 34 |
 | openedPath spells its result like the cwd; classifyBashWrite reads a target the way the OS opens it; bashChangedPaths takes file and option targets the way the OS opens them; Bash read tracking under an alias cwd; the realpath memo of one evaluation; the spelling walk stops at the first ancestor that is its own real path | unit | tests/i31-bash-opened-paths.test.ts | 39 |
 | relative record paths with the shell in a subdirectory; a test under docs/versions as product evidence; git-ignored build copies of a tested source file; build copies: batching, the cap and the budget; record paths in this process; test-write and review-write in this process | unit | tests/i32-stop-gate-repeats.test.ts | 65 |
 | the worktree list shared inside one SessionStart; nearestGitTop; writeOnce; the readers of the session files survive a session dir that cannot be named or read; a git dir that git names and the file system does not hold; a first sight whose changes cannot be recorded | unit | tests/i33-worktree-start-inprocess.test.ts | 27 |
 | the research repro: a linked worktree is judged against its own start (control: the session starts in it); rule 1: SessionStart freezes the tips and pins the worktrees that exist; rule 2: a checkout first seen mid-session; rule 3: what is already in a checkout when a hook first sees it counts as the session\; rule 4: an unknown start grants nothing and borrows nothing; rule 4: a pin with no HEAD is unknown, never "no base check" | unit | tests/i33-worktree-start.test.ts | 99 |
-| #35: a worktree made mid-session at A/.worktrees/b is a checkout of its own; #35: a Stop in A points to edits made this turn in a nested checkout; #35: a Stop in a nested checkout points to edits made this turn in the project dir; #35: a Stop in A/.claude/worktrees/x checks no other checkout; #35: getEditsSince leaves a nested checkout out of the enclosing dir\; #35: edits under a planted .git are judged by A\ | unit | tests/i35-nested-checkouts.test.ts | 15 |
+| #35: a worktree made mid-session at A/.worktrees/b is a checkout of its own; #35: a Stop in A points to edits made this turn in a nested checkout; #35: a Stop in a nested checkout points to edits made this turn in the project dir; #35: a Stop in A/.claude/worktrees/x checks no other checkout; #35: getEditsSince leaves a nested checkout out of the enclosing dir\; #35: edits under a planted .git are judged by A\ | unit | tests/i35-nested-checkouts.test.ts | 14 |
 | R4: a record with a tree counts by the content of the file, never by its time; R4: a record with no tree uses its time only while its checkout is not known to have changed; R4: `tree: null` is a work-tree hash that failed, not a record from before the trees; R4: the cap on record trees read does not let one file starve another; R3: a passing record whose test files are gone is no evidence; R2: a coverage base other than the start counts per file, by the file\ | unit | tests/i36-gate-content.test.ts | 78 |
 | every git a hook or library runs carries the safety settings; hostile filter, fsmonitor, replace and graft configuration; a command that diffs runs no external diff program and no textconv; the git binary the hooks run (macOS shim); the per-Stop memo of git answers; a Stop with changed files, a build copy, records and a review | unit | tests/i36-git-cost.test.ts | 52 |
 | push check: always-true patterns in the lines the push adds | unit | tests/i369-push-scan.test.ts | 15 |
@@ -131,7 +131,7 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | the operations; the condition; the condition against the table | unit | tests/m6b-grammar.test.ts | 16 |
 | a plain project, with other projects in the registry, is not slowed or stopped; raw output a run left on the host, through the shell; a path held in a variable, and a reader that is fed names; find -exec, globs with braces, `**`, classes and extended forms; programs that run their arguments or their input; a Korean path in either Unicode form | unit | tests/m6b-guard-forms.test.ts | 25 |
 | cd into a dir spelled from $HOME; compose set by the environment; raw host output while some is left, below a parent dir; the $HOME needles on Linux; a protected path is held as text at a path boundary; the work of a call is bounded | unit | tests/m6b-guard-scope.test.ts | 17 |
-| docker, podman and compose; the docker socket and the database clients; the dump and the input logs; Read, Grep and Glob; any tool whose input is a shell command; projects the rule leaves alone, and those it holds | unit | tests/m6b-guard.test.ts | 37 |
+| docker, podman and compose; the docker socket and the database clients; the dump and the input logs; Read, Grep and Glob; any tool whose input is a shell command; projects the rule leaves alone, and those it holds | unit | tests/m6b-guard.test.ts | 39 |
 | the outward push rule judges the push in the dir a $HOME cd names; the commit issue rule judges the commit in the repo a $HOME cd (or -C) names; the role limits judge a change in the dir a $HOME cd names; the reader itself: the dir a `cd` with HOME leaves | unit | tests/m6b-home-cd.test.ts | 14 |
 | Bash; Read, Grep and Glob; projects the rule leaves alone; round 2: the two contexts, the raw output, wrappers, the registry file, through the spawned hook | unit | tests/m6b-hook.test.ts | 27 |
 | sandbox-local --input; inputs in the local file and in the mode | unit | tests/m6b-local.test.ts | 11 |
@@ -186,7 +186,7 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | AC-10a: the policy watch; AC-10a2: a push owes the globs the user had, whatever a tool did to the line; AC-10b: the hooks run the watch (spawned); AC-10c: the state guard and the watch\; AC-10d: a Bash call that removed its snapshot and its note (security delta review) | unit | tests/n8b-deferral-watch.test.ts | 30 |
 | AC-2: deferGlobs; AC-3: deferMatcher; stop-groups: layer 1 and the review gate leave the deferred files out; AC-6: deferredDueAtPush, tests; AC-6: deferredDueAtPush, reviews; AC-6: git failures, caps and the message | unit | tests/n8b-deferral.test.ts | 52 |
 | redirections; shellSegments; hostOf; curl, wget, httpie; ssh family; git push | unit | tests/outward-command.test.ts | 22 |
-| unlisted external hosts; production hosts; gate modes | unit | tests/outward-gate-hooks.test.ts | 12 |
+| unlisted external hosts; production hosts; gate modes | unit | tests/outward-gate-hooks.test.ts | 13 |
 | ports in command targets; entries with a port; the production guard covers host:port entries; through the PreToolUse hook; connection target reading: value flags, URI parameters, host spelling, env; value flags are per tool | unit | tests/outward-host-port.test.ts | 48 |
 | buildBashOutputWarning (pure); post-tool-use H2-02 integration | unit | tests/post-tool-use-bash-flood.test.ts | 12 |
 | post-tool-use-failure hook | unit | tests/post-tool-use-failure.test.ts | 5 |
@@ -194,25 +194,23 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | post-tool-use H2-04 — WebSearch 재검색 경고 (v0.27.9); 압축 epoch 리셋 — 웹 기록도 함께 비운다 (v0.27.9, 리뷰 medium) | unit | tests/post-tool-use-web-refetch.test.ts | 5 |
 | PreToolUse — 산출물 쓰기 게이트 | unit | tests/pre-tool-use-artifact-write.test.ts | 7 |
 | pre-tool-use no longer emits H2-02 (moved to PostToolUse) | unit | tests/pre-tool-use-bash-flood.test.ts | 3 |
-| classifyBashSearch (H2-03 unit); pre-tool-use H2-03 Bash search gate (integration); H2-03 small-scope relaxation (track G) | unit | tests/pre-tool-use-bash-search.test.ts | 19 |
 | pre-tool-use bash-write gate — 승인 마커 (v0.27.0) | unit | tests/pre-tool-use-bash-write-approve.test.ts | 5 |
 | classifyBareCatDump (pure); pre-tool-use cat 사전 차단 (integration) | unit | tests/pre-tool-use-cat-gate.test.ts | 12 |
 | PreToolUse — artifact-write deny names a runnable CLI path (A9) | unit | tests/pre-tool-use-cli-path.test.ts | 2 |
 | pre-tool-use read-before-edit — 창 30턴 정렬 (v0.27.9) | unit | tests/pre-tool-use-read-before-edit-window.test.ts | 5 |
 | pre-tool-use reasoning gate (recent-window); pre-tool-use reasoning gate — 실질 검사 (A1); pre-tool-use reasoning gate — 무언 편집 차단 (라이브 검증 발견); pre-tool-use reasoning gate — 텍스트 플러시 지연 fail-open (v0.26.1); pre-tool-use reasoning gate — escape 카운터 (v0.26.1, 탈출구 없는 게이트 금지); pre-tool-use reasoning gate — 모드 (GOODBOY_REASONING_GATE) | unit | tests/pre-tool-use-reasoning-gate.test.ts | 43 |
-| pre-tool-use H2-01 re-read gate | unit | tests/pre-tool-use-reread-gate.test.ts | 13 |
 | pre-tool-use risk gate (2-B) | unit | tests/pre-tool-use-risk-gate.test.ts | 10 |
 | isTaskNotification (G0 M10: completions arrive as prompts); parseSlashCommand (G0 M12: typed commands arrive verbatim); isGoodboyCommand | unit | tests/prompt-kind.test.ts | 9 |
 | handoffsOf; workTreeState and checkHandoff; the PreToolUse rule | unit | tests/push-test.test.ts | 30 |
 | an own edit as knowledge; whose read counts; after a compaction | unit | tests/read-before-edit-knowledge.test.ts | 9 |
-| re-Read gate and PDF page ranges (A7); partial reads elsewhere (A7) | unit | tests/read-record-chain-partial.test.ts | 6 |
-| read-record chain: PostToolUse record -> PreToolUse decision (A2); re-Read gate counts only full reads (A7) | unit | tests/read-record-chain.test.ts | 8 |
+| PDF page ranges (A7); partial reads elsewhere (A7) | unit | tests/read-record-chain-partial.test.ts | 4 |
+| read-record chain: PostToolUse record -> PreToolUse decision (A2); read records tell a full read from a partial one (A7) | unit | tests/read-record-chain.test.ts | 8 |
 | hasReasoningSection; parseReasoningSection; placeholder items | unit | tests/reasoning-parser.test.ts | 21 |
 | recursion-guard hashPrompt; recursion-guard 강화된 임계값 (동일5/총30); recursion-guard checkRecursionGuard; recursion-guard via pre-tool-use hook; recursion-guard prune (3-B: append-only + 원자적) | unit | tests/recursion-guard.test.ts | 15 |
 | detectMissingInputs; buildRequiredInputsChecklist | unit | tests/required-inputs.test.ts | 12 |
-| H2-01 epoch 리셋 — 압축 감지 시 read 기록 초기화; 위임 재독 주의 (비차단) | unit | tests/reread-epoch-and-delegation.test.ts | 12 |
+| epoch 리셋 — 압축 감지 시 read 기록 초기화; 위임 재독 주의 (비차단) | unit | tests/reread-epoch-and-delegation.test.ts | 12 |
 | review-corpus deterministic guard | unit | tests/review-corpus-guard.test.ts | 3 |
-| getEditsSince; getLatestEditTimestampSince; wasFileEditedRecently (FRICTION #4); review cursor persistence; BUG #2 regression: per-feature scope | unit | tests/review-cursor.test.ts | 14 |
+| getEditsSince; getLatestEditTimestampSince; review cursor persistence; BUG #2 regression: per-feature scope | unit | tests/review-cursor.test.ts | 13 |
 | axesFor — 병렬 리뷰 축 결정; requiredDimensionsFor | unit | tests/review-dimensions.test.ts | 18 |
 | 리뷰 스코프 — 프로젝트 안으로 한정 (루프 방지); 리뷰 스코프 — 위임 우회 차단; 리뷰 스코프 — 커서 경계; 리뷰 스코프 — 데드락 대응 필터 (A/B/C) | unit | tests/review-scope.test.ts | 12 |
 | review timestamps that are not ISO date-times (round 3) | unit | tests/review-timestamp-trust.test.ts | 1 |
@@ -227,7 +225,7 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | configWarnings; the hook; worktree pins | unit | tests/session-start.test.ts | 4 |
 | readSessionState fallback (A3); the risk gate through the fallback (A3) | unit | tests/session-state-fallback.test.ts | 5 |
 | session state (A3) | unit | tests/session-state.test.ts | 10 |
-| isWorkflowSkill; validateSkillGapNote; the rule in the hooks | unit | tests/skill-rule.test.ts | 13 |
+| isWorkflowSkill; validateSkillGapNote; skill records and the absent rule in the hooks | unit | tests/skill-rule.test.ts | 10 |
 | documents name the per-session approval marker (A3) | unit | tests/skills-approval-marker-name.test.ts | 1 |
 | S16-AC-1: checkHandoff scans the lines the push adds on the prose path; S16-AC-2: writesGateState reads the program past prefixes and rtk, and needs a separator in the name; S16-AC-2b: writesGateState on `tree` and `file`: -o and -C write, an attached argument is no option; S16-AC-3: test-write keeps `notes`, cut at 4000, and refuses one that is no string; S16-AC-4: statusOf redirects only into a `.git` dir that has a HEAD | unit | tests/small-fixes-0.36.16.test.ts | 37 |
 | who may start agents; running agents and completions; the same agent on the same prompt; caps and gate modes through the hook; runaway and the fuse through the hook (#21); headless Claude runs | unit | tests/spawn-guard-hooks.test.ts | 15 |
@@ -264,7 +262,7 @@ Totals: unit 280 files, 5484 tests; e2e 2 files, 53 tests.
 | evidenceProblems — red-green; 뮤테이션 프로브 요구 범위; validateEvidence — 결과 전체; failingSuites; missingTestFiles — 테스트는 repo에 남는 자산이어야 한다; uncoveredCriteria | unit | tests/test-validator.test.ts | 63 |
 | a blocked result | unit | tests/test-write-blocked.test.ts | 4 |
 | test-write CLI; validateTestResultInput (직접 호출); uniqueJsonPath — 병렬 축이 같은 밀리초에 써도 덮어쓰지 않는다 | unit | tests/test-write.test.ts | 13 |
-| token-habits catalog; H1-03 compact force threshold; envInt clamp (4-3); H2-02 classifyBashFlood; H5-04 wantsDetail; H2-02 output-size helpers | unit | tests/token-habits.test.ts | 25 |
+| token-habits catalog; H1-03 compact force threshold; envInt clamp (4-3); H2-02 classifyBashFlood; H5-04 wantsDetail; H2-02 output-size helpers | unit | tests/token-habits.test.ts | 26 |
 | parseTokensFromTranscript; assistantEntriesAfterLastText; assistantTextFreshness | unit | tests/transcript-parser.test.ts | 20 |
 | isTrustedTimestamp; canonicalTimestamp | unit | tests/trusted-time.test.ts | 5 |
 | user-prompt-submit H5-04 concise-first; user-prompt-submit B2 — 일반 프롬프트 부족-입력 질문 유도 | unit | tests/user-prompt-submit-concise.test.ts | 10 |

@@ -1,8 +1,8 @@
 // lib/bash-read.ts — partial-read flag (stabilization plan A7).
 //
-// The re-Read gate counts only full reads. A Bash command that showed only part of a file
-// (head, tail, sed -n) must be recorded as partial, otherwise a later full Read of that
-// file is denied as "already read" although the agent never saw most of it.
+// A Bash command that showed only part of a file (head, tail, sed -n) must be recorded as
+// partial, otherwise the policy read gate and read-before-edit would take a few lines for the
+// whole file although the agent never saw most of it.
 
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

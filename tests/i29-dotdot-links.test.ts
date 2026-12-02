@@ -4,7 +4,7 @@
 //   (Plan §20.9, measured 2026-11-23: Claude Code's file tools collapse `..` by name before they open, so a file tool's
 //   path is `fileToolPath` = resolve; only a shell command goes through the link first.) One helper
 //   (lib/file-tracker.ts openedPath) turns a Bash path into the path the OS opens: the Bash read classification
-//   uses it; the recorder and the read-before-edit and re-Read lookups use fileToolPath.
+//   uses it; the recorder and the read-before-edit lookup use fileToolPath.
 
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -200,8 +200,8 @@ describe('read-before-edit: a file tool by name, a Bash read by the file the OS 
   }, 60_000);
 });
 
-// Coverage closers (test-unit): the MultiEdit recorder lines and the re-Read lookup use the file tool's path.
-describe('MultiEdit and the re-Read gate use the path a file tool opens', () => {
+// Coverage closers (test-unit): the MultiEdit recorder lines and the Read recorder use the file tool's path.
+describe('MultiEdit and the Read recorder use the path a file tool opens', () => {
   // docs/self -> . so by name `docs/self/../notes.md` is docs/notes.md and `docs/self/../src/a.ts` is docs/src/a.ts.
   const sandbox = () => repo({ 'docs/x.md': 'x\n', 'docs/notes.md': 'hello\n' }, { 'docs/self': '.' });
 
@@ -221,21 +221,13 @@ describe('MultiEdit and the re-Read gate use the path a file tool opens', () => 
     expect(recordedEdits(s)).toEqual([join(d, 'docs', 'notes.md'), join(d, 'docs', 'src', 'a.ts')]);
   }, 60_000);
 
-  test('a second full Read through `..` of an unchanged file is the redundant re-Read of the named file', async () => {
+  test('a full Read through `..` is recorded as the named file, whether the path is spelled with `..` or without', async () => {
     const d = sandbox();
     const s = sid();
-    const raw = spell(d, 'docs/self/../notes.md');
-    const read = { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: raw }, tool_response: {} };
-    await runHook('hooks/post-tool-use.ts', d, s, read);
-    const again = (file: string) => runHook('hooks/pre-tool-use.ts', d, s, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: file } });
-    for (const file of [raw, join(d, 'docs', 'notes.md')]) {
-      const out = await again(file);
-      expect(out.hookSpecificOutput?.permissionDecision).toBe('deny');
-      expect(out.hookSpecificOutput?.permissionDecisionReason).toContain('H2-01');
+    for (const file of [spell(d, 'docs/self/../notes.md'), join(d, 'docs', 'notes.md')]) {
+      await runHook('hooks/post-tool-use.ts', d, s, { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: file }, tool_response: {} });
     }
-    // The file the OS would open for a shell command (notes.md at the root) is another file: no re-Read.
-    expect((await again(join(d, 'notes.md'))).hookSpecificOutput?.permissionDecision).not.toBe('deny');
-    // A file never read is no re-Read.
-    expect((await again(spell(d, 'docs/self/../src/a.ts'))).hookSpecificOutput?.permissionDecision).not.toBe('deny');
+    // Both spellings are docs/notes.md: not notes.md at the root, which a shell command would open through the link.
+    expect(recordedFiles('reads', s)).toEqual([join(d, 'docs', 'notes.md'), join(d, 'docs', 'notes.md')]);
   }, 60_000);
 });

@@ -6,11 +6,8 @@ import {
   ensureSessionDir,
   getEditsSince,
   getLatestEditTimestampSince,
-  incrementTurn,
   recordEdit,
   recordRead,
-  wasFileEditedRecently,
-  wasFileReadRecently,
 } from '../lib/file-tracker';
 import {
   REVIEW_CURSOR_FILE,
@@ -140,19 +137,6 @@ describe('getLatestEditTimestampSince', () => {
     const cwd = newCwd();
     recordEdit(s, touch(cwd, 'a.ts'), 1);
     expect(getLatestEditTimestampSince(s, 5)).toBeNull();
-  });
-});
-
-describe('wasFileEditedRecently (FRICTION #4)', () => {
-  test('a prior Write/Edit of the path satisfies the recency check', () => {
-    const s = newSession();
-    incrementTurn(s); // turn 1
-    recordEdit(s, '/repo/new.ts', 1);
-    expect(wasFileEditedRecently(s, '/repo/new.ts', 1, 20)).toBe(true);
-    // a file never edited is not "recently edited"
-    expect(wasFileEditedRecently(s, '/repo/other.ts', 1, 20)).toBe(false);
-    // and it was never Read either
-    expect(wasFileReadRecently(s, '/repo/new.ts', 1, 20)).toBe(false);
   });
 });
 

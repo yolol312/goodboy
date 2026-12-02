@@ -79,6 +79,11 @@ describe('the pre-edit guidance (B2)', () => {
     expect(ASK_WHEN_UNCLEAR_INSTRUCTION).toContain('before the first edit');
     expect(ASK_WHEN_UNCLEAR_INSTRUCTION).toContain('(ask when unclear, B2)');
   });
+
+  test('O1a: the workflow skills are advised with each task, and nothing waits for one', () => {
+    expect(ASK_WHEN_UNCLEAR_INSTRUCTION).toContain('the goodboy workflow skill that fits');
+    expect(ASK_WHEN_UNCLEAR_INSTRUCTION).toContain('nothing\n   waits for one');
+  });
 });
 
 describe('the review gate, end to end', () => {

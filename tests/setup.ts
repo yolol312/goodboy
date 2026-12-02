@@ -31,11 +31,6 @@ if (process.env.GOODBOY_DOCKER_IT === undefined) {
 // never reaches GitHub: gh points at a path that does not exist.
 process.env.GOODBOY_GH_BIN = '/nonexistent/goodboy-test-gh';
 
-// The skill rule (track G) denies a main-session code edit without a workflow skill, which
-// every older hook test that edits a source file would hit first. It is off for the suite;
-// tests/skill-rule*.test.ts turn it on explicitly.
-process.env.GOODBOY_SKILL_GATE = 'off';
-
 // The commit issue rule denies a `git commit` without an issue number, which older hook tests
 // that commit would hit first. Off for the suite; tests/commit-issue.test.ts turns it on.
 process.env.GOODBOY_COMMIT_ISSUE = 'off';

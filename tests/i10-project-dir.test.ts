@@ -79,7 +79,7 @@ describe('the Stop gates after a cd into a subdir', () => {
     writeFileSync(tp, [JSON.stringify({ type: 'user', message: { role: 'user', content: 'change a' } }), JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Changed a to 2.' }] } })].join('\n') + '\n');
     const p = Bun.spawn(['bun', STOP_HOOK], {
       cwd,
-      env: { ...process.env, TMPDIR: s.tmp, HOME: s.tmp, GOODBOY_SKILL_GATE: 'off', ...env },
+      env: { ...process.env, TMPDIR: s.tmp, HOME: s.tmp, ...env },
       stdin: new TextEncoder().encode(JSON.stringify({ session_id: sid, cwd, hook_event_name: 'Stop', transcript_path: tp })),
       stdout: 'pipe',
       stderr: 'pipe',
@@ -115,7 +115,7 @@ describe('PreToolUse after a cd into a subdir', () => {
     for (const c of [['init', '-q'], ['add', '.'], ['-c', 'user.email=p@x', '-c', 'user.name=p', 'commit', '-qm', 'init'], ['remote', 'add', 'origin', 'https://example.invalid/x.git']]) Bun.spawnSync(['git', ...c], { cwd: root, env: genv });
     const p = Bun.spawn(['bun', PRE_HOOK], {
       cwd: sub,
-      env: { ...process.env, TMPDIR: tmp, HOME: tmp, CLAUDE_PROJECT_DIR: root, GOODBOY_SKILL_GATE: 'off' },
+      env: { ...process.env, TMPDIR: tmp, HOME: tmp, CLAUDE_PROJECT_DIR: root },
       stdin: new TextEncoder().encode(JSON.stringify({ session_id: 'i10-pre', cwd: sub, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin HEAD' }, tool_use_id: 'tu1' })),
       stdout: 'pipe',
       stderr: 'pipe',

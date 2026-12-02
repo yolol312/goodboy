@@ -413,19 +413,14 @@ describe('N7: a file tool\'s path is judged by name (`..` collapsed), a shell co
     });
   }
 
-  test('the re-Read gate: a second Read through `w/lnk/../notes.md` is a re-Read of w/notes.md, spelled either way', async () => {
+  test('the Read recorder: a Read through `w/lnk/../notes.md` is recorded as w/notes.md, spelled either way', async () => {
     const { d } = outsideLink('w/lnk', 'a/b', { 'w/notes.md': 'hello\n' });
     const s = session();
-    const raw = spell(d, 'w/lnk/../notes.md');
-    await run('hooks/post-tool-use.ts', d, s, { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: raw }, tool_response: {} });
-    const again = (file: string) => run('hooks/pre-tool-use.ts', d, s, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: file } });
-    for (const file of [raw, join(d, 'w', 'notes.md')]) {
-      const out = await again(file);
-      expect([file, out.hookSpecificOutput?.permissionDecision]).toEqual([file, 'deny']);
-      expect(out.hookSpecificOutput?.permissionDecisionReason).toContain('H2-01');
+    for (const file of [spell(d, 'w/lnk/../notes.md'), join(d, 'w', 'notes.md')]) {
+      await run('hooks/post-tool-use.ts', d, s, { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: file }, tool_response: {} });
     }
-    // the file beside the link target is another file: no re-Read
-    expect((await again(join(d, 'notes.md'))).hookSpecificOutput?.permissionDecision).not.toBe('deny');
+    // the file beside the link target (notes.md at the root) is another file and is not what was read
+    expect(recorded('reads', s)).toEqual([join(d, 'w', 'notes.md'), join(d, 'w', 'notes.md')]);
   });
 
   describe('the PreToolUse write guard judges a file tool\'s path by name, as the tool opens it', () => {

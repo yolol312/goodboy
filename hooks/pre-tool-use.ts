@@ -23,13 +23,10 @@ import {
   assistantEntriesAfterLastText,
   bareCatDumpMessage,
   agentTranscriptPath,
-  BASH_SEARCH_MESSAGE,
-  bashSearchPaths,
   bashWriteMessage,
   catDumpThresholdBytes,
   checkRecursionGuard,
   classifyBareCatDump,
-  classifyBashSearch,
   classifyBashWrite,
   classifyOutward,
   CLI_PATH,
@@ -48,19 +45,12 @@ import {
   gateMessage,
   getCurrentTurn,
   getLatestEditTimestampSince,
-  getRecentReadMtime,
   hashPrompt,
   hasAssistantMessages,
   hasReasoningSection,
-  hasSkillEvidenceSince,
-  isGoodboyArtifact,
-  isPartialRead,
   isReadOnlyBash,
   lastKnownVersion,
   projectRelative,
-  readReviewCursor,
-  searchScopeIsSmall,
-  skillRuleMessage,
   hookError,
   logGate,
   namedFiles,
@@ -77,7 +67,6 @@ import {
   spawnCaps,
   type SpawnCode,
   spawnsClaudeCli,
-  wasFileEditedRecently,
   wasFileReadRecently,
   bashMarkerWrite,
   checkHandoff,
@@ -112,7 +101,6 @@ import {
   inGoodboySessionDir,
   followedPath,
   MAX_LINK_HOPS,
-  isRequiredKnowledgeFile,
   markerWriteDenial,
   mentionsGit,
   policyReadDenial,
@@ -318,8 +306,9 @@ function setReasoningWarnNotified(sessionId: string, scope: string): void {
   }
 }
 
-// 도구 강제 위임 대상 — 이 도구들은 메인이 직접 쓰지 않고 서브에이전트에게 위임한다.
-const DELEGATED_TOOLS = new Set(['WebSearch', 'WebFetch', 'Grep', 'Glob']);
+// Tools the main session hands to a subagent: web pages stay out of its context. Grep and Glob
+//   run in the main session since O1a (plan §22.3): delegating a lookup cost more than it saved.
+const DELEGATED_TOOLS = new Set(['WebSearch', 'WebFetch']);
 
 // 위험도 게이트(2-B) 대상 — 변경(부작용) 도구에만 위험 게이트를 적용한다.
 //   read-only/조회 도구(Read/Grep/Glob 등)는 통과시켜, 커밋된 risky state로 인한 전체 차단 DoS를 막는다.
@@ -452,7 +441,7 @@ function main(): void {
       const projectCwd = projectDir(cwd, process.env);
       // (#35, security review round 1) A path outside this call's checkout but inside the enclosing
       //   project dir (a main-checkout file seen from a nested worktree) is judged against the
-      //   project dir by the role limits and the skill rule, not taken as outside the project.
+      //   project dir by the role limits, not taken as outside the project.
       const scopeRootOf = (abs: string): string =>
         projectRelative(abs, resolvePath(projectCwd)) !== null || resolvePath(abs) === resolvePath(projectCwd)
           ? resolvePath(projectCwd)
@@ -460,7 +449,7 @@ function main(): void {
       const toolName = input.tool_name ?? '';
       const toolInput = input.tool_input ?? {};
 
-      // 비차단 사전 경고 누적기(현재 H2-01 warn 모드 전용). deny가 아닌 allow 경로에서
+      // 비차단 사전 경고 누적기(각 게이트의 warn 모드). deny가 아닌 allow 경로에서
       //   hookSpecificOutput.additionalContext로 최종 emit에 실어 보낸다.
       //   ⚠️ systemMessage는 사용자 UI에만 노출되고 도구를 호출한 (서브)에이전트 컨텍스트에는
       //   주입되지 않는다. additionalContext는 에이전트에 확실히 도달하는 채널이다.
@@ -547,7 +536,7 @@ function main(): void {
               preWarnings.push(
                 `위임 프롬프트에 메인이 이미 읽은 파일이 포함되어 있습니다: ${hits.join(', ')}. ` +
                   '서브에이전트는 그 내용을 모르므로 다시 읽게 됩니다 — 직접 처리할 수 있는 작업인지, ' +
-                  '필요한 부분만 프롬프트에 담아 전달할 수 있는지 먼저 판단하세요. (위임 재독 주의, H2-01)',
+                  '필요한 부분만 프롬프트에 담아 전달할 수 있는지 먼저 판단하세요. (위임 재독 주의)',
               );
             }
           }
@@ -1279,37 +1268,9 @@ function main(): void {
         }
       }
 
-      // (A0.11) Skill rule (track G §10.4, lib/skill-rule.ts): a main-session code edit needs a
-      //   workflow skill for the current change (since the last accepted review), or a
-      //   skill-gap note recorded through the CLI. Docs, files outside the project and goodboy
-      //   artifacts are exempt. env GOODBOY_SKILL_GATE=on|warn|off (default on).
-      if (
-        !input.agent_type &&
-        ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName) &&
-        envStr('GOODBOY_SKILL_GATE', 'on') !== 'off'
-      ) {
-        const p = strOrNull(toolInput.file_path) ?? strOrNull(toolInput.notebook_path);
-        if (p) {
-          const abs = resolvePath(cwd, p);
-          const scope = scopeRootOf(abs);
-          const rel = projectRelative(abs, scope);
-          if (rel !== null && classifyPath(rel) === 'code' && !isGoodboyArtifact(abs)) {
-            const cursor = readReviewCursor(scope, sessionId);
-            const since = cursor ? Date.parse(cursor.timestamp) : 0;
-            if (!hasSkillEvidenceSince(sessionId, Number.isFinite(since) ? since : 0)) {
-              const msg = skillRuleMessage(CLI_PATH, sessionId);
-              if (envStr('GOODBOY_SKILL_GATE', 'on') === 'warn') {
-                logGate(sessionId, 'skill-rule', 'warn', rel);
-                preWarnings.push(msg);
-              } else {
-                logGate(sessionId, 'skill-rule', 'deny', rel);
-                emit(deny(msg));
-                return;
-              }
-            }
-          }
-        }
-      }
+      // (A0.11) The skill rule (track G §10.4) was removed in O1a (plan §22.3): about 125 denials
+      //   in six weeks, each a retry, and it blocked edits that were not code changes. Workflow
+      //   skills stay; nothing waits for one.
 
       // (A) 도구 강제 위임. 서브에이전트(agent_type 존재)면 면제.
       //   GOODBOY_DISABLE_DELEGATION=1 이면 위임 자체를 끈다.
@@ -1325,37 +1286,8 @@ function main(): void {
         }
       }
 
-      // (A1) H2-03 — Bash 재귀 코드베이스 탐색 강제 위임. 서브에이전트(agent_type)는 면제.
-      //   위임 게이트(A)는 Grep/Glob만 막아 Bash의 grep -r/rg/find로 우회된다. 이를 막는다.
-      //   env GOODBOY_BASH_SEARCH_GATE=deny|warn|off (기본 deny).
-      //   ⚠️ warn은 PreToolUse additionalContext가 에이전트에 닿지 않아 효과가 약하다(사용자 UI만).
-      //   확실히 유도하려면 deny를 쓴다(deny의 permissionDecisionReason은 에이전트에 도달).
-      if (!input.agent_type && toolName === 'Bash') {
-        const gate = envStr('GOODBOY_BASH_SEARCH_GATE', 'deny'); // deny | warn | off
-        if (gate !== 'off') {
-          const command =
-            typeof toolInput.command === 'string' ? (toolInput.command as string) : '';
-          const hit = classifyBashSearch(command);
-          // (G1) A search over a small, explicit scope runs here: delegating a lookup in a
-          //   few known files cost more than the search. GOODBOY_BASH_SEARCH_SMALL (default
-          //   200 files) sets the size; 0 delegates every recursive search, as before.
-          const smallLimit = envInt('GOODBOY_BASH_SEARCH_SMALL', 200);
-          const searchPaths = hit && smallLimit > 0 ? bashSearchPaths(command) : null;
-          if (hit && searchPaths && searchScopeIsSmall(searchPaths, cwd, smallLimit)) {
-            logGate(sessionId, 'bash-search', 'warn', `small-scope ${hit}`);
-          } else if (hit) {
-            const msg = `${BASH_SEARCH_MESSAGE} (감지: ${hit})`;
-            if (gate === 'warn') {
-              logGate(sessionId, 'bash-search', 'warn', hit);
-              preWarnings.push(msg);
-            } else {
-              logGate(sessionId, 'bash-search', 'deny', hit);
-              emit(deny(msg));
-              return;
-            }
-          }
-        }
-      }
+      // (A1) The Bash search delegation (H2-03) was removed in O1a with Grep and Glob delegation:
+      //   a search runs where it is needed.
 
       // (A1.5) H2-02 사전 차단 — 후처리 없는 bare cat 대용량 통짜 출력.
       //   실행 전에 출력 크기를 알 수 있는 유일한 케이스(파일 인자 cat)만 statSync로 판정.
@@ -1436,77 +1368,9 @@ function main(): void {
         }
       }
 
-      // (A2) H2-01 — 같은 파일 재-Read 게이트.
-      //   최근 N턴 내 같은 파일을, 그 사이 mtime 변경도 편집도 없이 다시 Read하면 불필요한 재-Read로 본다.
-      //   오탐 방지 예외(허용): 부분읽기(offset/limit), mtime 변경됨, 마지막 read 이후 편집됨.
-      //   모든 판정은 fail-open(내부 오류/불확실 → 허용). env GOODBOY_REREAD_GATE=deny|warn|off (기본 deny).
-      //   D2(스코프 개정): read 기록에 agent_id를 태깅하므로 서브에이전트도 "자기 기록" 기준으로
-      //   공정하게 게이트한다(전면 면제 해제). 단 agent_type만 있고 agent_id가 없으면(식별 불가)
-      //   기존 면제를 유지한다 — 동일 타입 서브 간 교차 오차단(남이 읽은 기록으로 내가 차단) 방지.
-      const rereadScope: string | null = input.agent_id
-        ? input.agent_id
-        : input.agent_type
-          ? null // 식별 불가 서브에이전트 → 면제
-          : 'main';
-      if (toolName === 'Read' && rereadScope !== null) {
-        const gate = envStr('GOODBOY_REREAD_GATE', 'deny'); // deny | warn | off
-        const filePath = (toolInput.file_path as string | undefined) ?? '';
-        // 부분 읽기(offset/limit)는 정당한 재-Read → 예외. A7: PDF `pages` too — without it a
-        //   PDF over 20 pages could never be read past the first range.
-        // The project's knowledge files may always be read again (the policy read gate asks for them).
-        if (gate !== 'off' && filePath && !isPartialRead(toolInput) && !isRequiredKnowledgeFile(projectCwd, resolvePath(cwd, filePath))) {
-          const rereadMsg =
-            'Already read recently and unchanged since; use the content you already have. ' +
-            'If it is no longer in your context, re-read only the part you need with offset/limit ' +
-            '(pages for PDFs) — partial reads are allowed. (re-Read gate, H2-01)';
-          const blockReread = (() => {
-            try {
-              const absPath = fileToolPath(cwd, filePath);
-              const turn = getCurrentTurn(sessionId);
-              // 윈도우 기본 30턴(D2 개정): "읽은 내용이 아직 컨텍스트에 살아있는가"의 근사치.
-              //   mtime 비교가 파일 변경 오탐을 막고, 압축(/compact) 감지 시 Stop hook이
-              //   read 기록을 리셋(epoch)하므로 길게 잡아도 압축 직후 오차단이 없다.
-              //   더 엄격하게(사실상 무제한) 하려면 env로 크게 설정한다.
-              const withinTurns = envInt('GOODBOY_REREAD_WINDOW', 30);
-              // 최근에 읽지 않았으면 통과. A7: only full reads count — after `Read(limit:20)` or
-              //   `head -n 3` the agent has not seen the file, so a full Read is not redundant.
-              if (!wasFileReadRecently(sessionId, absPath, turn, withinTurns, rereadScope, true))
-                return false;
-              // 마지막 read 이후 편집됐으면 통과(내용이 바뀌었을 수 있음).
-              if (wasFileEditedRecently(sessionId, absPath, turn, withinTurns, rereadScope))
-                return false;
-              // 이전 read 시점 mtime을 모르면 비교 불가 → 통과(fail-open).
-              const prevMtime = getRecentReadMtime(sessionId, absPath, turn, withinTurns, rereadScope, true);
-              if (prevMtime === null) return false;
-              // 현재 mtime을 못 구하면 통과(fail-open).
-              let curMtime: number | null = null;
-              try {
-                curMtime = statSync(absPath).mtimeMs;
-              } catch {
-                curMtime = null;
-              }
-              if (curMtime === null) return false;
-              // mtime이 바뀌었으면 파일 변경 → 통과.
-              if (curMtime !== prevMtime) return false;
-              // 여기까지 오면 불필요한 재-Read.
-              return true;
-            } catch {
-              return false; // 내부 오류는 통과(fail-open)
-            }
-          })();
-          if (blockReread) {
-            if (gate === 'warn') {
-              // warn 모드: deny 대신 allow + systemMessage.
-              logGate(sessionId, 'reread', 'warn', filePath);
-              preWarnings.push(rereadMsg);
-            } else {
-              logGate(sessionId, 'reread', 'deny', filePath);
-              emit(deny(rereadMsg));
-              return;
-            }
-          }
-        }
-      }
+      // (A2) The re-Read denial (H2-01) was removed in O1a (plan §22.3): a read the model asks
+      //   for again is cheaper than a denial and a retry. Reads are still recorded
+      //   (read-before-edit and the policy read gate use them).
 
       // (B) Read-before-edit
       const isEditTool = toolName === 'Edit' || toolName === 'Write' || toolName === 'MultiEdit';
@@ -1641,8 +1505,8 @@ function main(): void {
             }
             // (v0.27.9) A read or own edit inside the window is stale when the file changed
             //   since (mtime differs): another agent, the user or a formatter wrote it. Unknown
-            //   mtime (old records) fails open. The re-Read gate (A2) allows a read once the
-            //   mtime changed, so this demand cannot loop.
+            //   mtime (old records) fails open. A Read is never denied as a repeat (O1a), so
+            //   this demand cannot loop.
             if (known.mtime !== null) {
               try {
                 if (statSync(absPath).mtimeMs !== known.mtime) {

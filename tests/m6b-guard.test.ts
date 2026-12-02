@@ -380,6 +380,46 @@ describe('the dump and the input logs', () => {
     }
   });
 
+  test('a recursive reader aimed at a glob is judged by what the glob can match (O1a security review)', () => {
+    // Until O1a the main session's Bash search delegation denied these as a scope of unknown size.
+    for (const cmd of [
+      `grep -r COPY ${home}/d*`,
+      `grep -r COPY ${home}/*`,
+      `grep -r COPY ${home}/dum?s`,
+      `grep -r COPY ${home}/{dumps,x}`,
+      `grep -r COPY ${home}/[d]umps`,
+      `rg COPY ${home}/d*`,
+      `grep -rn foo ${home}/l*`,
+      `grep -r foo ${home}/i*`,
+      `cp -r ${home}/d* /tmp/d`,
+      `grep -r COPY ${repo}/l*`, // a link to the dump, matched on disk
+      `cd ${home} && grep -r COPY d*`,
+    ]) {
+      expect([cmd, bash(cmd)]).toEqual([cmd, expect.stringMatching(/recursive reader/)]);
+    }
+    for (const cmd of [`grep -r foo ${home}/dumps/o*`, 'grep -r foo s*', `rg foo ${repo}/s*`, `cp -r ${repo}/s* /tmp/s`]) {
+      expect([cmd, bash(cmd)]).toEqual([cmd, null]);
+    }
+  });
+
+  test('a recursive reader over a dir the shell builds is denied where real data may be (O1a security delta review)', () => {
+    for (const cmd of [
+      `D=${home}/dumps; grep -r COPY $D`,
+      `grep -r COPY $(echo ${home}/dumps)`,
+      `grep -r COPY \`echo ${home}/dumps\``,
+      `for d in ${home}/d*; do grep -r COPY $d; done`,
+      `rg COPY "$HOME_DUMPS"`,
+      `find $X -exec cat {} +`,
+      `cp -r $(echo ${home}/dumps) /tmp/d`,
+    ]) {
+      expect([cmd, bash(cmd)]).toEqual([cmd, expect.stringMatching(/recursive reader/)]);
+    }
+    // a pattern with `$` is no dir; a plain recursive search names its dir
+    for (const cmd of ["grep -r 'foo$' src", 'grep -rE "a$" src', 'rg "x$" src']) {
+      expect([cmd, bash(cmd)]).toEqual([cmd, null]);
+    }
+  });
+
   test('a command the rule cannot read in time is denied, not skipped: a long word, many words, a long command', () => {
     const TOO = /too long to check/;
     expect(bash(`cat ${home}/dumps/${'a'.repeat(2500)}/../dump.sql`)).toMatch(TOO);

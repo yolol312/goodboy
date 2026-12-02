@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isWorkflowSkill, validateSkillGapNote } from '../lib/skill-rule';
 
-// Track G skill rule (plan §10.4). The suite runs with GOODBOY_SKILL_GATE=off (tests/setup.ts);
-// these tests turn it on.
+// Track G workflow skills (plan §10.4). Since O1a (plan §22.3) no edit waits for a workflow skill; the
+// skill records and the skill-gap note stay.
 
 const ROOT = resolve(import.meta.dir, '..');
 const tmpDirs: string[] = [];
@@ -55,7 +55,7 @@ function setup() {
   mkdirSync(join(cwd, 'docs'), { recursive: true });
   const logDir = join(base, 'logs');
   const sid = `skill-${Math.random().toString(36).slice(2)}`;
-  const env = { ...process.env, TMPDIR: base, GOODBOY_SKILL_GATE: 'on', GOODBOY_LOG_DIR: logDir, GOODBOY_REASONING_GATE: 'off', CLAUDE_PLUGIN_ROOT: ROOT };
+  const env = { ...process.env, TMPDIR: base, GOODBOY_LOG_DIR: logDir, GOODBOY_REASONING_GATE: 'off', CLAUDE_PLUGIN_ROOT: ROOT };
   const hook = async (name: string, payload: Record<string, unknown>, extra: Record<string, string> = {}) => {
     const proc = Bun.spawn(['bun', join(ROOT, 'hooks', `${name}.ts`)], {
       cwd,
@@ -89,83 +89,57 @@ function setup() {
   return { cwd, sid, base, logDir, hook, write, cli, cliRaw };
 }
 
-describe('the rule in the hooks', () => {
-  test('a code edit without evidence is denied with the exact CLI command', async () => {
-    const { sid, write } = setup();
+describe('skill records and the absent rule in the hooks', () => {
+  const evidence = (s: ReturnType<typeof setup>): { k: string; name?: string; typed?: boolean }[] => {
+    const p = join(s.base, `goodboy-session-${s.sid}`, 'skill-evidence.jsonl');
+    return existsSync(p) ? readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+  };
+
+  test('a main-session Write of a project code file with no workflow skill is not denied for a skill', async () => {
+    const { write } = setup();
     const r = await write('src/a.ts');
-    expect(r.denied).toBe(true);
-    expect(r.reason).toContain('skill rule');
-    expect(r.reason).toContain(`skill-gap --session ${sid}`);
-    expect(r.reason).toContain(join(ROOT, 'lib', 'cli.ts'));
+    expect(r.reason).not.toContain('skill rule');
+    expect(r.reason).not.toContain('skill-gap');
+    expect(r.context).not.toContain('skill rule');
   });
 
-  test('docs, files outside the project and subagents are exempt', async () => {
-    const { base, write } = setup();
-    expect((await write('docs/guide.md')).denied).toBe(false);
-    expect((await write('README.md')).denied).toBe(false);
-    const outside = await write('../outside.ts');
-    expect(outside.reason).not.toContain('skill rule');
-    expect((await write('src/a.ts', { agent_type: 'general-purpose', agent_id: 'g1' })).reason).not.toContain('skill rule');
-    expect(base).toBeTruthy();
+  test('the same holds when the gate switch of the removed rule is still set in the environment', async () => {
+    const { write } = setup();
+    const r = await write('src/a.ts', {}, { GOODBOY_SKILL_GATE: 'on' });
+    expect(r.reason).not.toContain('skill rule');
   });
 
-  test('a workflow Skill call in the main session is evidence; a tool skill or a subagent call is not', async () => {
+  test('a workflow Skill call in the main session is recorded; a tool skill or a subagent call is not', async () => {
     const s = setup();
     await s.hook('post-tool-use', { tool_name: 'Skill', tool_input: { skill: 'goodboy:check-security' } });
     await s.hook('post-tool-use', { tool_name: 'Skill', tool_input: { skill: 'goodboy:fix-bug' }, agent_type: 'goodboy:test-unit', agent_id: 't1' });
-    expect((await s.write('src/a.ts')).denied).toBe(true);
+    expect(evidence(s)).toEqual([]);
     await s.hook('post-tool-use', { tool_name: 'Skill', tool_input: { skill: 'goodboy:fix-bug' } });
-    expect((await s.write('src/a.ts')).denied).toBe(false);
+    expect(evidence(s)).toMatchObject([{ k: 'skill', name: 'fix-bug' }]);
   });
 
-  test('a typed workflow command is evidence', async () => {
+  test('a typed workflow command is recorded', async () => {
     const s = setup();
     await s.hook('user-prompt-submit', { prompt: '/goodboy:refactor-code split the parser' });
-    expect((await s.write('src/a.ts')).denied).toBe(false);
+    expect(evidence(s)).toMatchObject([{ k: 'skill', name: 'refactor-code', typed: true }]);
   });
 
-  test('a skill-gap note is evidence and is logged for the monthly review', async () => {
+  test('a skill-gap note is recorded and logged for the monthly review', async () => {
     const s = setup();
     const bad = await s.cli({ considered: [], would_fit: '' });
     expect(bad.code).toBe(1);
     expect(bad.stderr).toContain('considered');
-    expect((await s.write('src/a.ts')).denied).toBe(true);
+    expect(evidence(s)).toEqual([]);
     const ok = await s.cli({
       considered: [{ skill: 'refactor-code', why_not: 'behavior changes on purpose here' }],
       would_fit: 'a skill for policy-table edits',
       task: 'tune the caps',
     });
     expect(ok.code).toBe(0);
-    expect((await s.write('src/a.ts')).denied).toBe(false);
+    expect(evidence(s)).toMatchObject([{ k: 'skill-gap' }]);
     const log = readFileSync(join(s.logDir, 'skill-gaps.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(log).toHaveLength(1);
     expect(log[0]).toMatchObject({ session: s.sid, note: { would_fit: 'a skill for policy-table edits' } });
-  });
-
-  test('an accepted review closes the change: the next edit needs new evidence', async () => {
-    const s = setup();
-    await s.hook('post-tool-use', { tool_name: 'Skill', tool_input: { skill: 'goodboy:fix-bug' } });
-    expect((await s.write('src/a.ts')).denied).toBe(false);
-    await Bun.sleep(5);
-    // The Stop hook writes this cursor when it accepts a review (lib/review-cursor.ts).
-    const { cursorFileName, REVIEW_CURSOR_FILE } = await import('../lib/review-cursor');
-    const dir = join(s.base, `goodboy-session-${s.sid}`);
-    writeFileSync(join(dir, cursorFileName(REVIEW_CURSOR_FILE, s.cwd)), JSON.stringify({ turn: 1, timestamp: new Date().toISOString(), sessionId: s.sid }));
-    expect(existsSync(dir)).toBe(true);
-    expect((await s.write('src/b.ts')).denied).toBe(true);
-  });
-
-  test('evidence recorded after the accepted review unlocks the next change', async () => {
-    const s = setup();
-    const { cursorFileName, REVIEW_CURSOR_FILE } = await import('../lib/review-cursor');
-    const dir = join(s.base, `goodboy-session-${s.sid}`);
-    await s.hook('post-tool-use', { tool_name: 'Skill', tool_input: { skill: 'goodboy:fix-bug' } });
-    await Bun.sleep(5);
-    writeFileSync(join(dir, cursorFileName(REVIEW_CURSOR_FILE, s.cwd)), JSON.stringify({ turn: 1, timestamp: new Date().toISOString(), sessionId: s.sid }));
-    expect((await s.write('src/b.ts')).denied).toBe(true);
-    await Bun.sleep(5);
-    await s.hook('post-tool-use', { tool_name: 'Skill', tool_input: { skill: 'goodboy:add-feature' } });
-    expect((await s.write('src/b.ts')).denied).toBe(false);
   });
 
   test('skill-gap without --session or with a non-JSON note fails and records nothing', async () => {
@@ -182,14 +156,7 @@ describe('the rule in the hooks', () => {
     const notJson = await s.cliRaw(['--session', s.sid], 'refactor does not fit');
     expect(notJson.code).toBe(1);
     expect(notJson.stderr).toContain('not JSON');
-    expect((await s.write('src/a.ts')).denied).toBe(true);
+    expect(evidence(s)).toEqual([]);
     expect(existsSync(join(s.logDir, 'skill-gaps.jsonl'))).toBe(false);
-  });
-
-  test('warn mode advises instead of denying', async () => {
-    const s = setup();
-    const r = await s.write('src/a.ts', {}, { GOODBOY_SKILL_GATE: 'warn' });
-    expect(r.denied).toBe(false);
-    expect(r.context).toContain('skill rule');
   });
 });

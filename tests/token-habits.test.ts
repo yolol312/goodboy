@@ -27,11 +27,16 @@ afterEach(() => {
 
 describe('token-habits catalog', () => {
   test('catalog includes all habit IDs', () => {
-    for (const id of ['H1-01', 'H1-03', 'H2-01', 'H2-02', 'H2-03', 'H5-04']) {
+    for (const id of ['H1-01', 'H1-03', 'H2-02', 'H5-04']) {
       expect(TOKEN_HABITS[id]).toBeDefined();
       expect(TOKEN_HABITS[id]!.id).toBe(id);
       expect(Array.isArray(TOKEN_HABITS[id]!.envVars)).toBe(true);
     }
+  });
+
+  test('the re-Read denial (H2-01) and the Bash search delegation (H2-03) are gone from the catalog (O1a)', () => {
+    expect(TOKEN_HABITS['H2-01']).toBeUndefined();
+    expect(TOKEN_HABITS['H2-03']).toBeUndefined();
   });
 });
 

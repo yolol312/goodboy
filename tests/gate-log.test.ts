@@ -81,14 +81,29 @@ describe('게이트 로그 (E1)', () => {
       session_id: sessionId,
       cwd,
       hook_event_name: 'PreToolUse',
-      tool_name: 'Grep',
-      tool_input: { pattern: 'x' },
+      tool_name: 'WebSearch',
+      tool_input: { query: 'x' },
     });
     const events = readLog(tmp, sessionId);
     expect(events.length).toBe(1);
     expect(events[0]!.gate).toBe('delegation');
     expect(events[0]!.decision).toBe('deny');
-    expect(events[0]!.reason).toBe('Grep');
+    expect(events[0]!.reason).toBe('WebSearch');
+  });
+
+  test('a main-session Grep and Glob are not delegated: no denial, no gate-log event (O1a)', async () => {
+    const { tmp, cwd, sessionId } = newSandbox();
+    for (const [tool, input] of [['Grep', { pattern: 'x' }], ['Glob', { pattern: '*.ts' }]] as const) {
+      const { out } = await runHook(PRE_HOOK, tmp, cwd, {
+        session_id: sessionId,
+        cwd,
+        hook_event_name: 'PreToolUse',
+        tool_name: tool,
+        tool_input: input,
+      });
+      expect((out.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision).not.toBe('deny');
+    }
+    expect(readLog(tmp, sessionId).length).toBe(0);
   });
 
   test('서브에이전트 면제 통과는 기록하지 않는다 (allow는 노이즈)', async () => {
@@ -98,8 +113,8 @@ describe('게이트 로그 (E1)', () => {
       cwd,
       hook_event_name: 'PreToolUse',
       agent_type: 'general-purpose',
-      tool_name: 'Grep',
-      tool_input: { pattern: 'x' },
+      tool_name: 'WebSearch',
+      tool_input: { query: 'x' },
     });
     expect(readLog(tmp, sessionId).length).toBe(0);
   });

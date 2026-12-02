@@ -63,6 +63,7 @@ so work is released in batches:
 | v0.38.3 | N8b, a review or test the user defers to the next push (`defer-review`/`defer-test` in the policy), §20.12 (#44). Released 2026-11-27 |
 | v0.38.4 | #48 item 4: the failed-regression denial names `GOODBOY_PUSH_REGRESSION=warn` for failures the base already has, until N30, §20.13 |
 | v0.38.x | proposed: the rest of track N in the §20.8 order (the eval set N18; tests, criteria and structure, §20.4–§20.6), with a push judged by the test results gathered since the last push (§21, N24–N30, #43, #45) |
+| v0.39.x | track O (§22), started 2026-12-02: fewer per-call checks (O1a–O1d), the commit issue flow, hook tests in process, one run per release, verification debt with work resume and cleanup; it takes in §21 |
 | v1.0.0-rc | D (release readiness) + F9–F10 |
 
 ## 4. A — Fix silent failures and deadlocks
@@ -6356,8 +6357,8 @@ releases. N6 ships in v0.38.1 (§20.10), N8 in v0.38.2 (§20.11), N8b in v0.38.3
   - Each needs an acceptance entry with red and green. The session cannot remove a criterion.
   - A refactor's criterion is "behavior unchanged": the existing tests pass and the outputs
     are the same.
-  - If N23 relaxes the skill rule, a lighter `criteria` step (a CLI call or a hook prompt)
-    pins them without a whole workflow skill.
+  - N23 is settled (the skill rule is advice since O1a, §22.3), so a lighter `criteria` step
+    (a CLI call or a hook prompt) pins them without a whole workflow skill.
 - **N16, criteria fidelity.** When criteria exist, the review checks that each acceptance
   entry's test asserts the statement of its criterion, not only that the id is present. This
   is a new dimension run with the spec review.
@@ -6934,6 +6935,187 @@ The user's answers (2026-11-12), each the recommended option:
 - **Pre-existing failures (N30).** A test that fails on the base for one reason and on the
   pushed tree for another counts as pre-existing: ids are compared, not failure messages. The
   base run costs one more full run per new base commit.
+
+## 22. O — A faster verification loop (started 2026-12-02)
+
+Status: started on 2026-12-02 at the user's word ("개선 시작해봐"), after a study of real use
+(2026-11-30 to 12-01) and four Codex rounds (gpt-6.1-sol, read-only): round 1 the test and
+release structure, round 2 hook tests in process and the Stop policy, round 3 the per-call checks
+and the commit issue rule, round 4 the whole roadmap below. It takes in §21 (N24–N30) and
+changes three of its rules (§22.4). Each step ships as its own release; a push to main stays
+the user's call (P3).
+
+### 22.1 Why (measured, 2026-10-20 to 11-30, six projects)
+- 49 sessions, 1,537 prompts, 399 Stop blocks, about 1,600 denied tool calls of 43,037 checked,
+  13 user approval markers (11 of them for the push check), 143 agent hours (this repo 109 h, of
+  which `goodboy:test-unit` 62 h).
+- Hook time from the transcripts' `durationMs`: the typecheck after each edit (PostToolUse) took a
+  median 4.1 s and 4.7 h in all; PreToolUse 1.8 h; Stop 1.5 h; starting bun about 0.5 h.
+- Denials by kind (approximate): read-before-edit ~350, result guard ~215, policy read gate ~175,
+  Bash file write ~130, skill rule ~125, commit issue ~105, search delegation ~60, push ~50.
+- A push needs a layer-1 record and a regression record of exactly the pushed tree; both run the
+  same suite (this repo: 931 s on 2026-11-12, about 32 min with agent overhead), and one edited
+  line voids both. v0.38.4 ran the full suite five times; two runs were used.
+- CI (`.github/workflows/ci.yml`) runs on pushes to main and on pull requests, has failed since
+  2026-10-21, and nothing reads it.
+- Nothing is cleaned: this repo keeps 95 review records, 28 test records and 20 regression
+  records. Session restarts lost running agents and the session's scratch files (twice, 12-01
+  and 12-02).
+- The PreToolUse top-level catch passes the call (`emit({})`, hooks/pre-tool-use.ts:2039), and
+  so does the main session's push check on an exception (:1132).
+
+### 22.2 The user's decisions
+- 2026-11-30: improve everything below first; macOS and Windows support comes last (O9).
+- 2026-11-30: work repos go feature branch → MR and never push main or develop; this repo alone
+  pushes main directly, after the user's OK (P3). A CI run after a push to main gates nothing, so
+  CI becomes a manual run kept for the OS checks of O9.
+- 2026-11-30: selection is by file; selection by line is optional and comes later (O8).
+- 2026-12-01: verification debt (O5) as designed; add work resume and cleanup to it.
+- 2026-12-02: start, in the order below. The two rule changes (O1d fail-closed, the O5 Stop
+  policy) are confirmed with the user before their release (§22.6).
+
+### 22.3 Steps
+
+**O0, the way of working (no code).** Review, then fix, then run the tests once; never a review
+and a test run on the same change at the same time. The Stop asks for the tests that load the
+changed files (agents/test-unit.md:20), not the whole suite; the whole suite runs before a push.
+A fix after a review voids only the evidence of what it touched, not the whole change.
+
+**O1, the per-call checks.** Four releases in this order, each reviewed, fixed and tested once.
+Line numbers below are those of 621b99b.
+- O1a, drop the friction checks:
+  - the skill rule (pre-tool-use.ts:1282, lib/skill-rule.ts): workflow skills stay, advised in
+    the B2 task guidance (lib/required-inputs.ts), and nothing is denied without one;
+    `skill-gap` stays as an optional note. This settles N23 (§20.6) without its N18 eval: the
+    measured denials (§22.1) decided it; N15's lighter `criteria` step follows from it;
+  - search delegation: Grep and Glob leave `DELEGATED_TOOLS` (pre-tool-use.ts:322) and the Bash
+    search gate goes (:1328); WebSearch and WebFetch stay delegated (unchanged);
+  - the re-Read denial (:1439); read tracking stays, read-before-edit needs it;
+  - the real-data sandbox rule now judges a glob operand of a recursive reader (`grep -r x
+    ~/d*`) by what it can match: the Bash search delegation had denied it in the main session
+    as a scope of unknown size (security review of O1a; lib/sandbox-data-guard.ts);
+  - tests and docs that assert the old behavior change with them (tests/skill-rule.test.ts,
+    tests/pre-tool-use-bash-search.test.ts, tests/pre-tool-use-reread-gate.test.ts,
+    tests/gate-log.test.ts, README.md).
+- O1b, content instead of reading gates:
+  - SessionStart puts the knowledge files' content into the context, with path and hash, at
+    every source (startup, resume, clear, compact), within one total budget; an oversized file
+    gets a visible fallback (read it), never a silent cut. A changed file is put in again before
+    the next tool call. Then the policy read gate goes (lib/project-knowledge.ts:147).
+  - read-before-edit: only inside the editing session's project; no turn window; the agent scope
+    and the compaction epoch stay; "changed since read" compares a content hash taken at the
+    read or own edit (lib/file-tracker.ts stores mtime only today), not the mtime.
+- O1c, one typecheck per batch of edits: PostToolUse marks the package dirty and starts one
+  coalesced background run; the Stop and the push check use its result or wait for it within
+  their budget (the Stop hook has 15 s, hooks/hooks.json:69). A result binds to the inputs it
+  read (sources, config, lockfile, command), so a run that ends after a newer edit vouches for
+  nothing; timeout and missing tool stay inconclusive. `G-types` evidence becomes "a passing
+  typecheck of the current inputs" (lib/decision-authority.ts:41). `GOODBOY_AUTOVALIDATE=off`
+  stops the runs but no longer clears a failure (hooks/stop.ts:2253).
+- O1d, protected actions fail closed: a push, a commit and an outward command that goodboy could
+  not check are denied, in the main session too (pre-tool-use.ts:670 commit issue, :1132 push,
+  :1225 outward, :2039 fatal catch, the commit scan). The hook keeps time to emit its denial
+  before its own timeout (:433). Recovery is the user's: a one-time marker checked in a minimal
+  outer path, and an env switch; either waives the check, neither counts as a pass.
+- Apart from the four: a Codex preflight (binary, login and model checked once and cached,
+  dropped on an auth failure; skills/run-codex-review/SKILL.md:19 finds a login failure only
+  during the review), and CI on `workflow_dispatch` only (A1's contract changes with it).
+
+**O2, the commit issue flow.** Key in the message, else a key in the branch name, else a
+read-only lookup (gh, Jira), else an issue draft for one user approval; the commit uses the key.
+A failed lookup (auth, network) is not "no issue" (lib/commit-issue.ts:507 asks the user today).
+
+**O3, hook tests in process.** A probe of AsyncLocalStorage on bun 1.3.11; each hook exports
+`run(input, ctx)` with fresh state per call (stop.ts `userPassUsed` must not leak); one helper
+with spawn, in-process and compare modes; SubagentStop first, then a PreToolUse slice, the Stop
+last; spawn contract tests stay; P5 shrinks per hook as its lines become measurable; slow tests
+are measured and fixed. The in-process pilot can start earlier; behavior changes do not wait for it.
+
+**O4, runs and records.** First one evidence schema for O4–O6: repo and worktree identity,
+destination, baseline, input content hashes, command and environment identity, outcomes, owner.
+The debt store (O5) is written against it here; the Stop enforces debt only in O5. Then:
+- one goodboy-launched run satisfies both push checks (red-green and weakening checks stay);
+- the result guard parses commands instead of matching strings;
+- runs start from a detached snapshot, so a session end does not kill them;
+- each finished test file is recorded; after a crash only the rest runs again, and only with
+  the same snapshot, environment and inventory (shared setup and order can make a file depend
+  on others). The full run before a push stays whole.
+
+**O5, Stop policy, work resume, cleanup.**
+- Debt: per repo, worktree and destination, each file that differs from the verified baseline
+  (the newest push summary for that destination) and whose current content lacks its evidence:
+  - code: the related tests pass, its changed lines ran, a review; test files: pass and review;
+    docs: review; approved version fields (package.json and .claude-plugin/plugin.json `version`,
+    P4): nothing; config and dependency files: the full suite and a review;
+  - a deletion needs the surviving related tests and a review of the removal; a rename keeps
+    evidence only when content, mode and test discovery are unchanged; generated files follow
+    their generator's provenance or are treated as code;
+  - a changed dependency of a file voids the file's evidence even with its bytes unchanged;
+  - an open high finding or a failing test stays debt until fixed; a revert does not close a
+    finding found on its own;
+  - a push clears the debt of what it pushed only; a branch switch or rebase recomputes.
+  The Stop asks only for the related tests, shows the debt, and denies "done" or "verified"
+  claims while debt remains; a risky change is reviewed before its tests. Evidence debt is not
+  the push's extra needs: related evidence can satisfy the Stop while the push still runs the
+  whole suite.
+- Work resume: a checkpoint per session and task, written atomically in a durable place (not the
+  session's temp dir). The hooks write the facts: repo, worktree, HEAD and baseline, changed
+  files, debt, tool and job outcomes, job ids, record and artifact paths, transcript offsets; on
+  tool and job events, and once more at Stop. The model writes the meaning: task, step, decisions
+  and reasons, done and next, pending questions; at milestones, through the CLI. SessionStart
+  (startup, resume, compact) injects it with the debt. On resume a job is checked for life before
+  its work is sent again; only work confirmed dead is retried. Limits: the model's reasoning in
+  flight and a killed agent's progress are lost.
+- Cleanup: after a verified push receipt, not the Bash exit code: the remote, the ref, the old
+  and new object ids and each ref's outcome (`git push --porcelain`, or the remote ref read back);
+  an unclear outcome is reconciled with the remote before the baseline moves. Order: write the
+  push summary, release references, delete what nothing references. The summary keeps the repo,
+  destination, baseline, pushed commit and tree, file blobs, evidence and run ids, the inventory,
+  command and environment fingerprints, review coverage, whether the full suite ran, waivers and
+  known base failures. Sessions, branches, worktrees and running jobs hold leases on the records
+  they use; a leased record is not deleted. A task closed without a push deletes its own
+  checkpoint and disposable artifacts; debt stays. A failed push deletes nothing.
+
+**O6, selection by file.** Shadow mode first (selection compared with full runs), then enforced;
+evidence by file content; rules for docs, version fields and branch merges. Where the full suite
+runs before a push is an open decision (§22.6).
+
+**O7, base failures (N30).** Compared only when every test was found and run in the same
+environment on both sides; missing tests, infrastructure failures, skips or unreadable reports
+never count as failures the base already had.
+
+**O8 (optional), selection by line.** Only if O6 still selects too much; CI builds the map, the
+local side reads it; needs O3 so coverage sees the hooks.
+
+**O9, macOS and Windows, last.** Windows in the manual CI; today's CI failures (git 2.56, timing
+budgets, tool differences); Windows paths, permissions and links; shell command parsing; a bun
+binary built with `bun build --compile` or a stable install; telling the user when hooks cannot
+run (no Git Bash); a README support table from evidence. Until then, new identities, schemas and
+job APIs are written platform-neutral.
+
+### 22.4 What changes in §20 and §21
+- N23 (§20.6): settled by O1a, the skill rule is advice (no eval run first).
+- N26: docs need a review (debt), though no test; the whole-suite rule is the open decision in §22.6.
+- N27: cleanup waits for a verified push receipt and spares leased records; §21.4's "Shared
+  records" and "A failed push with exit 0" limits no longer hold.
+- N24's base becomes the verified baseline per repo, worktree and destination (O5).
+
+### 22.5 Budgets
+Each release states before and after: hook time per call, repeated denials, full-suite runs per
+release, review rounds per change, records left after a push. Expected after O0–O6: a small code
+change costs about 1–3 minutes (one narrow review, typecheck, related tests); a release adds one
+full suite, about 33–36 minutes for this repo until O3 makes the suite faster (Codex round 4
+estimate).
+
+### 22.6 Open decisions (the user's)
+- Where the whole suite runs before a push (O6). The user chose on 2026-11-12 "only when a global
+  file changed" (N26); the roadmap of 2026-11-30 says "once locally before a push". Proposed:
+  once before a push to a release branch (here main, P3) when no CI runs the suite; gathered
+  results for a push to a feature branch.
+- The two rule changes: protected actions fail closed (O1d), and the Stop asks only for related
+  tests while debt is tracked and settled at the push (O5).
+- When v0.38.4 (621b99b, committed) is pushed: alone now, or with O1a.
+- Another computer: each computer runs once on its own (proposed), or a shared record design.
 
 ## Appendix — mutation set (2026-10-12 review)
 

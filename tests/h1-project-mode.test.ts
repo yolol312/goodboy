@@ -32,7 +32,7 @@ async function hook(name: string, cwd: string, payload: Record<string, unknown>,
     stdin: new TextEncoder().encode(JSON.stringify({ cwd, ...payload })),
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...process.env, GOODBOY_DISABLE_DELEGATION: '1', GOODBOY_REASONING_GATE: 'off', GOODBOY_SKILL_GATE: 'off', ...env },
+    env: { ...process.env, GOODBOY_DISABLE_DELEGATION: '1', GOODBOY_REASONING_GATE: 'off', ...env },
   });
   const out = await new Response(p.stdout).text();
   await p.exited;

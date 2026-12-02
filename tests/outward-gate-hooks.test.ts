@@ -138,22 +138,27 @@ describe('production hosts', () => {
   });
 
   // The approval is used only after every later gate passed (A0.9). The risk gate is covered
-  // above; the Bash write gate (A1.7) and the search gate (A1) also deny a main-session Bash
-  // command after the outward rule. (The skill rule and role limits cannot: the first covers
-  // Edit tools only, the second subagents only, where no approval is honored.)
-  test('a later Bash-write or search denial keeps the production approval', async () => {
+  // above; the Bash write gate (A1.7) also denies a main-session Bash command after the outward
+  // rule. (Role limits cannot: they cover subagents only, where no approval is honored.)
+  test('a later Bash-write denial keeps the production approval', async () => {
     const { cwd, sid, run } = setup('production api.corp.net\n');
     const { outward } = approve(cwd, sid, ['outward']);
     const write = await run('curl -X POST https://api.corp.net/v1/x > out.json');
     expect(write.denied).toBe(true);
     expect(write.reason).toContain('Bash로 프로젝트 파일을 쓰려');
     expect(existsSync(outward!)).toBe(true);
-    const search = await run('grep -r foo / ; curl -X POST https://api.corp.net/v1/x');
-    expect(search.denied).toBe(true);
-    expect(search.reason).toContain('H2-03');
-    expect(existsSync(outward!)).toBe(true);
     // The approval is still worth exactly one use.
     expect((await run('curl -X POST https://api.corp.net/v1/x')).denied).toBe(false);
+    expect(existsSync(outward!)).toBe(false);
+  });
+
+  // O1a: the Bash search delegation (H2-03) is gone, so a recursive search in the same command
+  // is no later denial: the command runs and uses the approval.
+  test('a recursive search in the command no longer denies it; the approval is used', async () => {
+    const { cwd, sid, run } = setup('production api.corp.net\n');
+    const { outward } = approve(cwd, sid, ['outward']);
+    const r = await run('grep -r foo / ; curl -X POST https://api.corp.net/v1/x');
+    expect(r.denied).toBe(false);
     expect(existsSync(outward!)).toBe(false);
   });
 

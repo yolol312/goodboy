@@ -592,6 +592,24 @@ function protectedHit(cx: Context, path: string, glob: boolean): boolean {
   return typeof found !== 'string' && found.some((p) => protectedHit(cx, p, false));
 }
 
+/** What a glob operand of a recursive reader matches on disk, in a project that holds real data; none elsewhere or past the
+ *  budget (`cx.fs.over` is then set and `overBudget` denies the call). */
+function globMatchesOnDisk(cx: Context, glob: string): string[] {
+  if (cx.local.length === 0) return [];
+  const found = expandGlob(cx, glob);
+  return typeof found === 'string' ? [] : found;
+}
+
+/** Whether a recursive reader aimed at a glob reaches a protected path: the glob matches a protected path or a dir that holds
+ *  one. As text, the glob and the glob + `/**` matched against each protected path (any context); in a project that holds
+ *  real data also each match on disk, judged as a dir, links followed. Until O1a (plan §22.3) the main session's Bash
+ *  search delegation denied these globs as a scope of unknown size; a subagent had the gap already (O1a security review). */
+function globHoldsProtected(cx: Context, glob: string): boolean {
+  if (cx.prot.all.length === 0) return false;
+  if (globHit(cx, glob) || globHit(cx, glob.endsWith(sep) ? `${glob}**` : `${glob}${sep}**`)) return true;
+  return globMatchesOnDisk(cx, glob).some((m) => holdsProtected(cx.prot, m));
+}
+
 /** What a call's globs may cost to expand on disk: directory entries read (a link followed costs LINK_COST of them), matches of
  *  one glob, the matcher's work (charged to the call's work budget like the text matching) and WALL_MS of time, well under the
  *  hook's timeout (a call that runs out of it would run). Past any, the call is denied (see `protectedHit`). */
@@ -1254,12 +1272,11 @@ function searchPaths(words: readonly string[]): string[] {
   return words.slice(1).some((w) => PATTERN_OPTS.has(w) || w.startsWith('--regexp=') || w.startsWith('--file=')) ? ops : ops.slice(1);
 }
 
-/** The dirs a recursive reader is aimed at: the operands, or the cwd when a search program names none. Null for a program
+/** The operand words a recursive reader is aimed at, as written; none means the cwd for a search program. Null for a program
  *  that does not recurse here. */
-function recursiveTargets(prog: string, words: readonly string[], dir: string): string[] | null {
+function recursiveOperands(prog: string, words: readonly string[]): string[] | null {
   const flags = words.slice(1);
   const dashed = (re: RegExp): boolean => flags.some((w) => re.test(w));
-  const resolveAll = (ws: readonly string[]): string[] => ws.map((p) => pathOfWord(plainWord(p), dir)).filter((p): p is string => p !== null);
   if (prog === 'find') {
     if (!flags.some((w) => FIND_EXEC.has(w))) return null;
     const ops: string[] = [];
@@ -1267,18 +1284,20 @@ function recursiveTargets(prog: string, words: readonly string[], dir: string): 
       if (w.startsWith('-') || w === '(' || w === '!') break;
       ops.push(w);
     }
-    return ops.length === 0 ? [dir] : resolveAll(ops);
+    return ops;
   }
   const recursive =
     ALWAYS_RECURSIVE.has(prog) ||
     (GREP_LIKE.has(prog) && (dashed(/^-[A-Za-z]*[rR][A-Za-z]*$/) || flags.includes('--recursive') || flags.some((w, i) => (w === '-d' || w === '--directories') && flags[i + 1] === 'recurse') || flags.includes('--directories=recurse'))) ||
     (prog === 'cp' && (dashed(/^-[A-Za-z]*[rRa][A-Za-z]*$/) || flags.includes('--recursive') || flags.includes('--archive')));
   if (!recursive) return null;
-  if (GREP_LIKE.has(prog)) {
-    const paths = searchPaths(words);
-    return paths.length === 0 ? [dir] : resolveAll(paths);
-  }
-  return resolveAll(operands(words, 1, new Set()).rest);
+  return GREP_LIKE.has(prog) ? searchPaths(words) : operands(words, 1, new Set()).rest;
+}
+
+/** The dirs a recursive reader is aimed at: the operands, or the cwd when `find` or a search program names none. */
+function recursiveTargets(prog: string, ops: readonly string[], dir: string): string[] {
+  if (ops.length === 0) return prog === 'find' || GREP_LIKE.has(prog) ? [dir] : [];
+  return ops.map((p) => pathOfWord(plainWord(p), dir)).filter((p): p is string => p !== null);
 }
 
 /** What a reader is given to read: the operands of a program that reads files (a search program's first operand is its
@@ -1782,9 +1801,15 @@ function segmentHit(k: Seg, dirHolds: (d: string) => boolean): string | null {
   if (local && DB_CLIENTS.has(prog) && dbClientHit(words, k.command)) return `${prog} aimed at a sandbox database host`;
   const guards = [...cx.local, ...cx.remote];
   if (k.caps && (raw.length > MAX_WORDS || raw.some((x) => x.length > MAX_WORD))) return TOO_LONG;
-  const dirs = recursiveTargets(prog, words, dir);
-  if (dirs !== null) {
-    if (dirs.some((d) => holdsProtected(cx.prot, d))) return 'a recursive reader over a dir that holds the dump or an input log';
+  const recOps = recursiveOperands(prog, words);
+  if (recOps !== null) {
+    // a dir the shell builds (`$D`, `$(…)`, a backquote) has a scope the rule cannot know: where real data may be, it is denied,
+    // as the main session's Bash search delegation denied it until O1a (plan §22.3)
+    if (cx.prot.all.length > 0 && recOps.some((o) => /[$`]/.test(o))) return 'a recursive reader over a dir the shell builds (a variable or a substitution): write the path out';
+    const named = recursiveTargets(prog, recOps, dir);
+    if (named.some((d) => holdsProtected(cx.prot, d) || (hasGlob(d) && globHoldsProtected(cx, d)))) return 'a recursive reader over a dir that holds the dump or an input log';
+    // a glob operand is also judged by what it matches on disk (`grep -r x .goodboy/sandbox/o*`)
+    const dirs = [...named, ...named.filter(hasGlob).flatMap((d) => globMatchesOnDisk(cx, d))];
     if (dirs.some((d) => guards.some((g) => inOut(g, d) && rawLeft(g)))) return `a recursive reader over ${RAW_NOTE}`;
     // over a dir above `out/` (the project, `.goodboy`, `.goodboy/sandbox`): `rg` and `ag` skip the ignored `out/` unless told not to
     if (dirs.some((d) => cx.local.some((g) => holdsOut(g, d) && rawLeft(g) && !(skipsIgnored(prog, words) && outIgnored(g))))) return `a recursive reader over a dir that holds ${RAW_NOTE}`;

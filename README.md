@@ -65,12 +65,12 @@ LLM이 코드 작성 시 자주 발생하는 4가지 약점과 Good Boy의 해�
 | 층1 테스트 게이트 | 변경된 코드가 실제로 동작하고 요구사항을 만족하는지 실행으로 확인한다(red-green, 뮤테이션 프로브) | [층1 테스트 게이트](#층1-테스트-게이트) |
 | 층2 리뷰 | 테스트 통과 후 별도 서브에이전트가 환각·리팩토링·보안·성능·UI 축으로 리뷰한다 | [층2 리뷰](#층2-리뷰--크기에-맞춰-v0320-트랙-h7) |
 | 결정 근거 기록 | 작업 전에 `## 근거` 섹션에 사실/판단/가정/추측 4분류로 결론과 근거를 요약한다 | [결정 근거 기록](#결정-근거-기록-4분류) |
-| 도구 위임 | 넓게 훑는 탐색 도구(WebSearch/WebFetch/Grep/Glob)는 서브에이전트로 위임한다 | [도구 위임](#도구-위임) |
+| 도구 위임 | 웹 도구(WebSearch/WebFetch)는 서브에이전트로 위임한다. 코드 검색(Grep/Glob, Bash 검색)은 메인이 직접 한다 | [도구 위임](#도구-위임) |
 | 규칙과 역할 | 게이트는 근거가 있을 때만 통과하고, 근거 없이 넘어가는 것은 사용자만 할 수 있다. 에이전트 24개 | [규칙과 역할](#규칙과-역할-v0310-트랙-g) |
 | 프로젝트 지식·모드 | `.goodboy/policy.md`·`.goodboy/docs.json`을 세션 시작 때 먼저 읽게 하고, 비프로젝트 폴더는 테스트 게이트를 끈다 | [프로젝트 지식 파일](#프로젝트-지식-파일과-읽기-게이트-v0320-트랙-h) |
 | 위험도 게이트 | 위험(risky) 작업은 사용자가 직접 만든 승인 마커가 있어야 진행한다 | [위험도 게이트](#위험도-게이트) |
 | 컨텍스트 자동 관리 | 매 턴 컨텍스트 점유율을 계산해 30%부터 경고하고, 50% 이상이면 `/compact`를 권한다 | [컨텍스트 자동 관리](#컨텍스트-자동-관리-auto-compact) |
-| 토큰 낭비 게이트 | 같은 파일 재-Read, 출력 홍수, Bash 재귀 탐색, 웹 재페치 같은 습관을 막거나 경고한다 | [토큰 낭비 게이트](#토큰-낭비-게이트-tokenhabit-카탈로그-기반) |
+| 토큰 낭비 게이트 | 출력 홍수, 웹 재페치 같은 습관을 막거나 경고한다 | [토큰 낭비 게이트](#토큰-낭비-게이트-tokenhabit-카탈로그-기반) |
 | 상태바 | 컨텍스트 %, 카테고리·위험도, 리뷰 대기, 검증 실패, 게이트 차단 수를 표시한다(선택 설치) | [상태바](#상태바-선택-설치) |
 | 계측 | 게이트의 deny/warn/판단불가를 `gate-log.jsonl`에 남기고, 측정이 연속 실패하면 경고한다 | [계측](#계측-게이트-무력화-감지) |
 
@@ -117,8 +117,8 @@ POSIX 셸을 전제하므로 **Git for Windows 설치가 필수**입니다. 이�
 | Windows, Git Bash 없음 | **미지원.** hook이 PowerShell로 실행되어 런처가 뜨지 않고, 안전장치 전체가 동작하지 않습니다 |
 
 알려진 공백: Git Bash가 없는 Windows에서 Claude Code는 Bash 도구 대신 PowerShell 도구를
-사용합니다. goodboy의 토큰 낭비 게이트 중 Bash 명령을 검사하는 항목(재귀 탐색 차단,
-대용량 출력 차단)은 PowerShell 도구 호출에는 적용되지 않습니다.
+사용합니다. goodboy의 토큰 낭비 게이트 중 Bash 명령을 검사하는 항목(대용량 출력 차단)은
+PowerShell 도구 호출에는 적용되지 않습니다.
 
 ## 사용법
 
@@ -277,17 +277,18 @@ Stop 훅은 이번 턴의 답변이 transcript에 기록되기 **전에** 실행
 
 ### 도구 위임
 
-탐색 도구는 서브에이전트로 강제 위임하고, 콕 집어 읽기·고치기·판단은 메인이 직접 한다.
-한 줄로: **"넓게 훑기는 서브에, 콕 집어 읽기·고치기는 메인에."**
+웹 도구는 서브에이전트로 위임하고, 코드 검색·읽기·고치기·판단은 메인이 직접 한다.
 
 | 동작 | 도구 | 수행 주체 |
 |---|---|---|
-| 넓게 훑기 (강제 위임) | WebSearch / WebFetch / Grep / Glob | 서브에이전트 |
-| 콕 집어 읽기 | Read | 메인 |
+| 웹 검색·페이지 읽기 (강제 위임) | WebSearch / WebFetch | 서브에이전트 |
+| 코드 검색 | Grep / Glob / Bash 검색(`grep -r`, `rg`, `find`) | 메인 |
+| 읽기 | Read | 메인 |
 | 편집·판단 | Edit / Write / 그 외 | 메인 |
 
-PreToolUse hook이 메인에서 탐색 도구 4종 호출을 차단하고 서브에이전트 위임을 유도한다.
-(서브에이전트 내부에서는 면제 — 서브가 직접 Grep/Glob 등을 쓴다.)
+PreToolUse hook이 메인에서 웹 도구 호출을 차단하고 서브에이전트 위임을 유도한다.
+(서브에이전트 내부에서는 면제.) v0.39.0부터 Grep·Glob과 Bash 검색은 위임하지 않는다:
+위임에 드는 비용이 검색보다 컸다(계획서 §22 O1a).
 
 위임 강제 비활성화 (디버깅용): `GOODBOY_DISABLE_DELEGATION=1`
 
@@ -295,9 +296,8 @@ PreToolUse hook이 메인에서 탐색 도구 4종 호출을 차단하고 서브
 
 | 습관 | 제어 | 기본 |
 |---|---|---|
-| H2-01 같은 파일 재-Read | deny (에이전트별 스코프, 30턴 윈도우 + 압축 감지 시 기록 리셋, mtime 비교) + 위임 프롬프트에 기독 파일 포함 시 warn | `GOODBOY_REREAD_GATE=deny`, `GOODBOY_DELEGATED_REREAD_WARN=on` |
+| 위임 재독 | 위임 프롬프트에 메인이 최근 읽은 파일이 있으면 warn (같은 파일 재-Read 차단 H2-01은 v0.39.0에서 없앰) | `GOODBOY_DELEGATED_REREAD_WARN=on`, 최근의 기준 `GOODBOY_REREAD_WINDOW=30`(턴) |
 | H2-02 출력 홍수 | bare `cat <대용량>` 사전 deny + 사후 경고(패턴별 1회) | `GOODBOY_CAT_GATE=deny`, 임계 `GOODBOY_CAT_DENY_BYTES=256000` |
-| H2-03 Bash 재귀 탐색 | deny (rg/grep -r/find → 위임 유도). 출력이 제한된 검색은 허용 — 바로 다음 파이프가 `head`/`tail`/`wc`(모든 검색 도구), grep 계열의 `-l`/`-c`/`-q`. `--exclude-dir`만으로는 허용 안 함. 명시한 경로의 항목(파일+폴더, `node_modules` 포함)이 기준 이하면 메인에서 허용 — 셸이 펼치는 경로(`~`, `$HOME`, `$(…)`)와 글롭은 크기를 모르므로 계속 위임 | `GOODBOY_BASH_SEARCH_GATE=deny`, 작은 범위 기준 `GOODBOY_BASH_SEARCH_SMALL=200`(0=완화 끔) |
 | (우회 차단) Bash 파일 쓰기 | deny — `> >> tee sed -i dd of=`로 프로젝트 파일 쓰기 금지 (Edit/Write 도구로 유도). 산출물(`dist/ build/ node_modules/ .git/ .claude/`, 단 `.claude/tests`·`.claude/reviews`·`.claude/pending`은 제외)·`*.log`·프로젝트 밖 경로는 허용 | `GOODBOY_BASH_WRITE_GATE=deny`, 추가 허용 `GOODBOY_BASH_WRITE_ALLOW=a,b` |
 | H2-04 웹 재페치 | 동일 URL 재페치 warn (세션 스코프) | `GOODBOY_WEBFETCH_REFETCH_WARN=on` |
 | H1-01 컨텍스트 성장 | 30%부터 +10%p마다 반복 경고 | `GOODBOY_CTX_WARN_START_PCT=30`, `GOODBOY_CTX_WARN_STEP_PCT=10` |
@@ -351,7 +351,7 @@ git 2.32 미만(사용자 설정을 끌 수 없음)은 미룸이 있는 동안 p
 | 위임 가드 | 메인 → 리드 → 멤버 2단계까지. 리드만 자기 멤버를 부르고, 그 호출은 포그라운드로 바꿔 결과를 합친다. 같은 에이전트·같은 프롬프트 재호출은 근거(새 요청, 범위 파일 변경, BLOCKED 1회 재시도, 더 강한 모델/effort 1회)가 있을 때만. 서브에이전트의 `claude -p` 차단(`timeout`·`nohup`·`sh -c` 안 포함). 실패한 에이전트 호출은 실행 중에서 빠지고 1회 재시도 가능. 폭주는 반복으로 판단한다: 한 요청 안에서 같은 에이전트에 거의 같은 지시(앞뒤 200자와 가리키는 파일이 같음)를 세 번째 내는데 그사이 바뀐 것이 없으면 막는다 | `GOODBOY_SPAWN_GATE=on\|warn\|off`, 퓨즈 `GOODBOY_SPAWN_LIMIT`(요청당 30, 넘으면 사용자에게 계속할지 묻게 함), `GOODBOY_SPAWN_LIMIT_LEAD`(리드 실행당 멤버 6), `GOODBOY_SPAWN_CONCURRENCY`(메인 세션에서 동시에 3), `GOODBOY_SPAWN_LIMIT_SESSION`(150) |
 | 역할별 model/effort | goodboy 에이전트 호출에 정책표의 model·effort를 적용(낮추지는 않음) | `GOODBOY_ROUTING_GATE=off` |
 | 역할 제한 | goodboy 에이전트는 자기 역할이 허용한 파일만 쓰고 자기 도구 스킬만 쓴다. 읽기 전용 역할은 Bash의 `cp`/`mv`/`rm`/`touch`, `perl -i`, 변경하는 git 명령, `.git/`·`.claude/` 쓰기도 막힌다 | — |
-| 스킬 규칙 | 메인의 코드 편집에는 이번 작업에서 부른 워크플로 스킬이 필요하다. 맞는 스킬이 없으면 skill-gap 기록 후 진행 | `GOODBOY_SKILL_GATE=on\|warn\|off`, 기록 위치 `GOODBOY_LOG_DIR` |
+| 워크플로 스킬 | 메인이 부른 워크플로 스킬을 기록한다. 맞는 스킬이 없었으면 `skill-gap`으로 이유를 남길 수 있다(월간 점검용). v0.39.0부터 스킬 없이 코드를 고쳐도 막지 않는다 | 기록 위치 `GOODBOY_LOG_DIR` |
 | effort 조언 | 같은 게이트에 두 번 막히면 한 단계 위를, 문서만 고치면 아래를 턴 끝에 한 번 권고 | `GOODBOY_EFFORT_ADVICE=off` |
 | 설정 경고 | 새/재개 세션에서 `CLAUDE_CODE_EFFORT_LEVEL`(모든 effort 덮어씀), 깊이 2 미만 설정을 경고 | — |
 | 스킬 effort | goodboy 스킬은 자기 effort(frontmatter)로 그 턴만 실행되고, 세션 effort와 다르면 한 줄로 알린다 | `GOODBOY_SKILL_EFFORT=auto\|off` |
@@ -1051,7 +1051,8 @@ Windows(Git Bash)는 `powershell -c "irm bun.sh/install.ps1 | iex"` 후 다시 �
 <details>
 <summary>해결 방법 보기</summary>
 
-정상 동작입니다. WebSearch/WebFetch/Grep/Glob은 메인에서 차단되고 서브에이전트로 위임 강제됩니다.
+정상 동작입니다. WebSearch/WebFetch는 메인에서 차단되고 서브에이전트로 위임 강제됩니다
+(Grep/Glob은 v0.39.0부터 메인에서 바로 씁니다).
 
 ```
 Agent 도구로 서브에이전트 호출 (예: general-purpose)
@@ -1066,8 +1067,7 @@ Agent 도구로 서브에이전트 호출 (예: general-purpose)
 
 편집 전에 같은 파일을 Read 도구로 먼저 읽으세요. 새 파일 생성은 면제. 큰 파일이면 편집할
 범위만 offset/limit로 부분 읽기 해도 충분합니다. 창은 기본 30턴
-(`GOODBOY_READ_BEFORE_EDIT_WINDOW`) — 재-Read 게이트의 컨텍스트 수명(30턴)과 정렬되어
-있어, 창 안의 편집이 불필요한 전체 재독을 강제하지 않습니다(v0.27.9).
+(`GOODBOY_READ_BEFORE_EDIT_WINDOW`)입니다.
 
 v0.31.0부터는 "편집하는 쪽이 지금 그 파일을 알고 있는가"를 봅니다.
 
@@ -1341,6 +1341,7 @@ v0.8.0까지의 환경변수는 `VCF_` 접두였고, v0.9.0부터 `GOODBOY_`로 
 
 | 버전 | 날짜 | 상태 | 한 줄 요약 |
 |---|---|---|---|
+| v0.39.0 | 2026-12-02 | 개발 중 | 트랙 O1a — 비용이 더 큰 검사 셋(스킬 강제, 검색 위임, 재-Read 차단)을 없앰. 실데이터 보호는 재귀 검색의 글롭·셸 변수 경로까지 봄 (#50) |
 | v0.38.4 | 2026-11-27 | 개발 중 | 전체 회귀가 실패해 push를 막을 때, 바뀌기 전 커밋에서도 같은 테스트가 실패하면 N30 전까지 `GOODBOY_PUSH_REGRESSION=warn`을 쓸 수 있다고 알려 줌 |
 | v0.38.3 | 2026-11-27 | 배포됨 | 트랙 N8b — 사용자가 정책에 적은 리뷰·테스트 미룸(`defer-review`/`defer-test`)을 Stop이 지키고 다음 push에서 근거를 요구 (#44) |
 | v0.38.2 | 2026-11-26 | 배포됨 | 트랙 N8 — Stop이 미충족 의무를 한 번에 모두 나열(고정 id와 최소 재실행 순서), 에이전트 대기 시계를 대기마다 새로, `test-write`가 Stop이 무시할 커버리지 기록을 거부 (#49) |
@@ -1429,6 +1430,17 @@ v0.8.0까지의 환경변수는 `VCF_` 접두였고, v0.9.0부터 `GOODBOY_`로 
 | v0.3.0 | 2026-07-02 | 배포됨 | 컨텍스트 자동 compact 강제 + 재귀 기준 강화 |
 | v0.2.0 | 2026-07-02 | 배포됨 | 재귀 폭주 방어 + 토큰 낭비 방지 게이트 |
 | v0.1.0 (초기 버전) | 2026-06-24 | 배포됨 | 첫 커밋: vcf (Vibe Coding Framework) |
+
+<details>
+<summary><b>v0.39.0</b> — 2026-12-02 · 트랙 O1a: 비용이 더 큰 검사 없애기</summary>
+
+- 6주 실사용 측정에서 막힌 도구 호출 약 1,600번의 대부분이 절차 검사의 재시도였다. 그중 보호 효과 없이 비용만 큰 셋을 없앴다(계획서 §22, #50)
+- 스킬 강제: 메인이 워크플로 스킬 없이 코드를 고쳐도 막지 않는다. 작업 요청마다 맞는 스킬을 권하는 한 줄이 안내에 들어간다. `skill-gap` 기록은 선택으로 남는다
+- 검색 위임: Grep·Glob과 Bash 검색(`grep -r`, `rg`, `find`)을 메인이 직접 쓴다. WebSearch·WebFetch 위임은 그대로다
+- 재-Read 차단(H2-01): 같은 파일을 다시 읽어도 막지 않는다. 읽기 기록은 편집 전 읽기 검사를 위해 그대로 남는다
+- 실데이터 보호: 검색 위임이 덮고 있던 경로를 보호 규칙이 직접 본다. 재귀 검색이 글롭으로 가리키는 폴더(`grep -r x ~/d*`)는 글롭이 닿는 곳으로 판단하고, 셸 변수나 치환으로 만든 폴더(`$D`, `$(…)`)는 실데이터가 있을 수 있는 곳에서 막는다
+- v0.38.4의 변경(회귀 실패 안내의 warn 모드)도 이 버전으로 함께 배포된다
+</details>
 
 <details>
 <summary><b>v0.38.4</b> — 2026-11-27 · 회귀 실패 안내에 warn 모드</summary>
