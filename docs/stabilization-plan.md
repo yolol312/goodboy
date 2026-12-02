@@ -63,7 +63,7 @@ so work is released in batches:
 | v0.38.3 | N8b, a review or test the user defers to the next push (`defer-review`/`defer-test` in the policy), §20.12 (#44). Released 2026-11-27 |
 | v0.38.4 | #48 item 4: the failed-regression denial names `GOODBOY_PUSH_REGRESSION=warn` for failures the base already has, until N30, §20.13. Released 2026-12-02 with v0.39.0 |
 | v0.38.x | proposed: the rest of track N in the §20.8 order (the eval set N18; tests, criteria and structure, §20.4–§20.6), with a push judged by the test results gathered since the last push (§21, N24–N30, #43, #45) |
-| v0.39.x | track O (§22), started 2026-12-02: fewer per-call checks (O1a–O1d), the commit issue flow, hook tests in process, one run per release, verification debt with work resume and cleanup; it takes in §21 (#50). v0.39.0 is O1a, released 2026-12-02 (76c5a45); v0.39.1 is O1b (knowledge content instead of the read gate, read-before-edit by content) |
+| v0.39.x | track O (§22), started 2026-12-02: fewer per-call checks (O1a–O1d), the commit issue flow, hook tests in process, one run per release, verification debt with work resume and cleanup; it takes in §21 (#50). v0.39.0 is O1a, released 2026-12-02 (76c5a45); v0.39.1 is O1b (knowledge content instead of the read gate, read-before-edit by content), released 2026-12-02 (25cbebe) |
 | v1.0.0-rc | D (release readiness) + F9–F10 |
 
 ## 4. A — Fix silent failures and deadlocks
@@ -6944,7 +6944,8 @@ Status: started on 2026-12-02 at the user's word ("개선 시작해봐"), after 
 release structure, round 2 hook tests in process and the Stop policy, round 3 the per-call checks
 and the commit issue rule, round 4 the whole roadmap below. It takes in §21 (N24–N30) and
 changes three of its rules (§22.4). Each step ships as its own release; a push to main stays
-the user's call (P3). Issue: #50. O1a was released as v0.39.0 on 2026-12-02 (76c5a45), with v0.38.4.
+the user's call (P3). Issue: #50. O1a was released as v0.39.0 on 2026-12-02 (76c5a45), with v0.38.4; O1b as
+v0.39.1 the same day (25cbebe).
 
 ### 22.1 Why (measured, 2026-10-20 to 11-30, six projects)
 - 49 sessions, 1,537 prompts, 399 Stop blocks, about 1,600 denied tool calls of 43,037 checked,
